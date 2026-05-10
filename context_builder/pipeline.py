@@ -1,0 +1,474 @@
+"""
+Pipeline Orchestrator
+Runs all intelligence layers in parallel and fuses into final decision.
+
+Layer 1: Context Builder (features.py) — already called before this
+Layer 2: LightGBM ML Model
+Layer 3: BGE Embedding similarity
+Layer 4: LLM Reasoning (Llama 3.1 8B via vLLM)
+Fusion: weighted combination → final distraction score
+"""
+import asyncio
+import httpx
+import logging
+import json
+from datetime import datetime, timezone
+from typing import Any
+
+from features import ContextFeatureBuilder
+
+logger = logging.getLogger(__name__)
+
+# Service URLs
+BACKEND_DB_URL = "http://localhost:8000"
+EMBEDDING_URL = "http://localhost:8002"
+VLLM_URL = "http://localhost:8080/v1"
+LGB_URL = "http://localhost:8003"
+
+# Fusion weights
+W_LIGHTGBM = 0.50
+W_EMBEDDING = 0.25
+W_LLM = 0.25
+DISTRACTION_THRESHOLD = 0.62  # lowered from 0.70 — 0.70 required near-worst-case on all three models simultaneously
+
+feature_builder = ContextFeatureBuilder()
+
+
+async def run_pipeline(session_id: str, user_id: str, latest_data: dict) -> dict:
+    """
+    Full analysis pipeline:
+    1. Fetch recent events from DB
+    2. Build context (features + text)
+    3. Run LightGBM, Embeddings, LLM in parallel
+    4. Fuse scores
+    5. Persist FocusState
+    6. Return result for WebSocket broadcast
+    """
+    try:
+        # ── Step 1: Fetch context ────────────────────────────────────────────
+        events, session_info, preferences = await asyncio.gather(
+            fetch_recent_events(session_id),
+            fetch_session_info(session_id),
+            fetch_user_preferences(user_id),
+            return_exceptions=True
+        )
+        if isinstance(events, Exception): events = []
+        if isinstance(session_info, Exception): session_info = {}
+        if isinstance(preferences, Exception): preferences = {}
+
+        task = session_info.get("task", "")
+        task_desc = session_info.get("description", "")
+
+        # ── Step 2: Build context ────────────────────────────────────────────
+        context = feature_builder.build(events, task=task, task_description=task_desc, preferences=preferences)
+        features = context["features"]
+        text = context["text"]
+
+        # ── Step 3: Parallel model execution ────────────────────────────────
+        lgbm_result, embed_result, llm_result = await asyncio.gather(
+            run_lightgbm(features),
+            run_embedding_similarity(text, task),
+            run_llm_reasoning(text, task, features, preferences),
+            return_exceptions=True
+        )
+
+        # Fallback values if a model fails
+        lgbm_score = lgbm_result if isinstance(lgbm_result, float) else 0.5
+        embed_alignment = embed_result if isinstance(embed_result, float) else 0.5
+        llm_data = llm_result if isinstance(llm_result, dict) else {"intent": "unknown", "confidence": 0.5, "task_alignment": 0.5, "explanation": "Model unavailable"}
+
+        llm_intent_alignment = 1.0 - llm_data.get("task_alignment", 0.5)
+
+        # ── Step 4: Fusion ───────────────────────────────────────────────────
+        final_score = (
+            lgbm_score * W_LIGHTGBM +
+            (1.0 - embed_alignment) * W_EMBEDDING +   # low alignment = high distraction
+            llm_intent_alignment * W_LLM
+        )
+        final_score = max(0.0, min(1.0, final_score))
+        is_distracted = final_score > DISTRACTION_THRESHOLD
+        focus_score = 1.0 - final_score
+
+        result = {
+            "sessionId": session_id,
+            "userId": user_id,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "finalScore": round(final_score, 4),
+            "focusScore": round(focus_score, 4),
+            "isDistracted": is_distracted,
+            "lightgbmScore": round(lgbm_score, 4),
+            "embeddingAlignment": round(embed_alignment, 4),
+            "llmIntentAlignment": round(llm_intent_alignment, 4),
+            "intent": llm_data.get("intent", "unknown"),
+            "explanation": llm_data.get("explanation", ""),
+            "confidence": llm_data.get("confidence", 0.5),
+            "taskAlignment": llm_data.get("task_alignment", 0.5),
+            "contextSnapshot": {
+                "text": text[:500],
+                "topFeatures": get_top_features(features),
+                "metadata": context.get("metadata", {}),
+            }
+        }
+
+        # ── Step 5: Persist to DB ────────────────────────────────────────────
+        asyncio.create_task(persist_focus_state(result))
+
+        return result
+
+    except Exception as e:
+        logger.error(f"Pipeline error: {e}", exc_info=True)
+        return {
+            "sessionId": session_id,
+            "focusScore": 0.5,
+            "isDistracted": False,
+            "intent": "unknown",
+            "explanation": f"Pipeline error: {str(e)}",
+            "error": True
+        }
+
+
+# ── LAYER 2: LightGBM ────────────────────────────────────────────────────────
+async def run_lightgbm(features: dict) -> float:
+    """
+    Calls LightGBM scoring service.
+    Returns distraction probability [0, 1].
+    """
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.post(f"{LGB_URL}/predict", json={"features": features})
+            data = resp.json()
+            return float(data.get("distraction_probability", 0.5))
+    except Exception as e:
+        logger.debug(f"LightGBM unavailable, using heuristic: {e}")
+        return _heuristic_score(features)
+
+
+def _heuristic_score(features: dict) -> float:
+    """Fallback rule-based score when LightGBM isn't running."""
+    score = 0.0
+    score += min(0.30, features.get("tab_switches_per_min", 0) * 0.10)
+    score += features.get("distraction_domain_ratio", 0) * 0.30
+    score += (1.0 - features.get("productive_domain_ratio", 0)) * 0.06
+    score += features.get("is_idle", 0) * 0.18
+    # Task continuity is the primary task-relevance signal — weight heavily
+    score += (1.0 - features.get("task_continuity_score", 0.5)) * 0.28
+    # Off-task searches are explicit intent signals
+    score += min(0.18, features.get("off_task_searches", 0) * 0.09)
+    score -= features.get("typing_rate", 0) * 0.07   # typing suggests activity
+    score -= features.get("engagement_score", 0) * 0.07
+    return max(0.0, min(1.0, score))
+
+
+# ── LAYER 3: Embeddings ──────────────────────────────────────────────────────
+async def run_embedding_similarity(activity_text: str, task: str) -> float:
+    """
+    Calls embedding service (BGE-large-en-v1.5).
+    Returns cosine similarity [0, 1] between current activity and task.
+    High similarity = focused, low = distracted.
+    """
+    if not task:
+        return 0.5
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.post(f"{EMBEDDING_URL}/similarity", json={
+                "text_a": task,
+                "text_b": activity_text
+            })
+            data = resp.json()
+            return float(data.get("similarity", 0.5))
+    except Exception as e:
+        logger.debug(f"Embedding service unavailable: {e}")
+        return _keyword_similarity(activity_text, task)
+
+
+def _keyword_similarity(text: str, task: str) -> float:
+    """Fallback keyword-based similarity."""
+    task_words = set(task.lower().split())
+    text_words = set(text.lower().split())
+    if not task_words:
+        return 0.5
+    overlap = len(task_words & text_words)
+    return min(1.0, overlap / len(task_words))
+
+
+# ── LAYER 4: LLM Reasoning ───────────────────────────────────────────────────
+LLM_SYSTEM_PROMPT = """You are a productivity analysis AI. Given a user's current browsing context and their stated task, classify their focus state.
+
+CORE RULE — classify by TASK RELEVANCE, not domain prestige:
+- A "productive" tool (ChatGPT, Google, Wikipedia) is still a DISTRACTION if the user is using it for something unrelated to their task.
+- Example: task = "politics paper" → using ChatGPT to write about politics = working; using ChatGPT to generate memes = browsing.
+- Example: task = "politics paper" → googling "senate hearing" = working; googling "best sneakers 2024" = browsing.
+- Neutral domains (Google, Wikipedia) are only "working" if the *content* relates to the task.
+- Only classify as "working" if there is clear evidence the current activity supports the stated task.
+- When in doubt and task alignment is low, prefer "browsing" over "working".
+
+If a USER PROFILE block is provided in the user message, you MUST tailor your reasoning to it:
+- Sites in "Always-productive sites" should NEVER be classified as distractions for this user.
+- Sites in "Always-distracting sites" should be classified as distractions even if the activity looks neutral.
+- Use work type, biggest-distraction triggers, music habits, etc. to disambiguate edge cases (e.g. lo-fi YouTube tabs are not distractions for a user who works to lo-fi music).
+- Mention the profile reason in `explanation` when it changes the verdict.
+
+Respond ONLY with valid JSON in this exact format:
+{
+  "intent": "working" | "browsing" | "break" | "unknown",
+  "explanation": "one short sentence",
+  "confidence": 0.0-1.0,
+  "task_alignment": 0.0-1.0
+}
+
+intent meanings:
+- working: clearly focused on the stated task
+- browsing: unfocused or off-task browsing (even on neutral/productive-looking sites)
+- break: deliberate rest or entertainment
+- unknown: genuinely not enough signal
+
+task_alignment: how well current activity aligns with stated task (1.0 = perfect match, 0.0 = completely unrelated)"""
+
+
+def _build_user_profile(prefs: dict) -> str:
+    """Build a personalized user-profile block to inject into the LLM prompt.
+    Combines the structured advanced questionnaire (`profileData`) with the
+    free-form `customContext` and a few key prefs."""
+    if not prefs: return ""
+    lines = []
+    if prefs.get("primaryWorkType"): lines.append(f"Primary work type: {prefs['primaryWorkType']}")
+    if prefs.get("workStyle"):       lines.append(f"Work style: {prefs['workStyle']}")
+    if prefs.get("distractionSensitivity"): lines.append(f"Sensitivity: {prefs['distractionSensitivity']}")
+    if prefs.get("allowedSites"):    lines.append(f"Always-productive sites for this user: {', '.join(prefs['allowedSites'])}")
+    if prefs.get("blockedSites"):    lines.append(f"Always-distracting sites for this user: {', '.join(prefs['blockedSites'])}")
+    pd = prefs.get("profileData") or {}
+    if isinstance(pd, dict):
+        for k, v in pd.items():
+            if v is None or v == "" or v == [] or v == {}: continue
+            label = k.replace("_", " ")
+            if isinstance(v, list): v = ", ".join(map(str, v))
+            lines.append(f"{label}: {v}")
+    if prefs.get("customContext"):   lines.append(f"User notes: {prefs['customContext']}")
+    if not lines: return ""
+    return "USER PROFILE (use this to disambiguate ambiguous activity):\n" + "\n".join(f"- {ln}" for ln in lines) + "\n\n"
+
+
+async def run_llm_reasoning(text: str, task: str, features: dict, preferences: dict | None = None) -> dict:
+    """
+    Calls Llama 3.1 8B via vLLM for intent classification.
+    Personalised by the user's preferences/profile when available.
+    """
+    profile_block = _build_user_profile(preferences or {})
+    prompt = f"{profile_block}Task: {task}\n\nCurrent activity: {text}\n\nClassify focus state for THIS user, taking the profile into account."
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                f"{VLLM_URL}/chat/completions",
+                json={
+                    "model": "meta-llama/Meta-Llama-3.1-8B-Instruct",
+                    "messages": [
+                        {"role": "system", "content": LLM_SYSTEM_PROMPT},
+                        {"role": "user", "content": prompt}
+                    ],
+                    "max_tokens": 150,
+                    "temperature": 0.1,
+                }
+            )
+            data = resp.json()
+            raw = data["choices"][0]["message"]["content"].strip()
+            # Strip markdown fences if present
+            if raw.startswith("```"):
+                raw = raw.split("```")[1]
+                if raw.startswith("json"):
+                    raw = raw[4:]
+            return json.loads(raw)
+    except json.JSONDecodeError as e:
+        logger.warning(f"LLM JSON parse error: {e}")
+        return _rule_based_intent(features, task)
+    except Exception as e:
+        logger.debug(f"LLM unavailable: {e}")
+        return _rule_based_intent(features, task)
+
+
+def _rule_based_intent(features: dict, task: str) -> dict:
+    """
+    Fallback rule-based intent classification (used when vLLM is unavailable).
+
+    Key principle: classification is driven by TASK RELEVANCE, not domain category.
+    A neutral or even "productive" domain is still a distraction if it has nothing
+    to do with the stated task. Search queries and page titles are the ground truth.
+    """
+    distraction_ratio = features.get("distraction_domain_ratio", 0)
+    productive_ratio  = features.get("productive_domain_ratio", 0)
+    typing_rate       = features.get("typing_rate", 0)
+    task_cont         = features.get("task_continuity_score", 0.5)
+    off_task_s        = features.get("off_task_searches", 0)
+    is_idle           = features.get("is_idle", 0)
+    engagement        = features.get("engagement_score", 0)
+    tab_switches      = features.get("tab_switches_per_min", 0)
+    decayed           = features.get("decayed_activity_score", 0)
+    keystroke_count   = features.get("keystroke_count", 0)
+    has_task          = bool(task and task.strip())
+
+    # ── Clear distraction domain FIRST — passive watching counts as distraction ─
+    # Checking this before the idle gate is critical: a user watching YouTube
+    # has is_idle=1 (no keyboard input) but is NOT on a break.
+    if distraction_ratio > 0.5:
+        pct = int(distraction_ratio * 100)
+        return {"intent": "browsing",
+                "explanation": f"{pct}% of recent browsing is on entertainment/social sites",
+                "confidence": 0.85, "task_alignment": 0.10}
+
+    # ── Off-task searches: explicit intent signal — check before idle gate too ─
+    if off_task_s >= 1 and has_task and task_cont < 0.35:
+        return {"intent": "browsing",
+                "explanation": "Recent searches are unrelated to the stated task",
+                "confidence": 0.75, "task_alignment": max(0.05, task_cont)}
+
+    # ── Idle / break — only when NOT passively on an off-task domain ──────────
+    if is_idle:
+        # Idle but on a distraction domain, or task continuity is very low → passive distraction
+        if distraction_ratio > 0.2 or (has_task and task_cont < 0.15):
+            return {"intent": "browsing",
+                    "explanation": "Passively consuming off-task content (idle but on unrelated site)",
+                    "confidence": 0.72, "task_alignment": max(0.05, task_cont)}
+        return {"intent": "break", "explanation": "No active input detected — user is idle",
+                "confidence": 0.82, "task_alignment": 0.1}
+
+    # ── Rapid tab-hopping (regardless of domain) ─────────────────────────────
+    if tab_switches > 4:
+        return {"intent": "browsing",
+                "explanation": f"Switching tabs rapidly ({tab_switches:.1f}/min) — scattered browsing pattern",
+                "confidence": 0.68, "task_alignment": 0.25}
+
+    # ── Active typing: strong focus signal BUT only if activity aligns with task
+    #    (prevents labelling "googling random things" as working just because typing)
+    if keystroke_count > 20 or typing_rate > 0.15:
+        # Typing on a distraction domain → still browsing
+        if distraction_ratio > 0.4:
+            return {"intent": "browsing",
+                    "explanation": "Typing, but primarily on entertainment/social sites",
+                    "confidence": 0.70, "task_alignment": 0.15}
+        if task_cont >= 0.3 or productive_ratio > 0.3 or not has_task:
+            explanation = "Actively typing" + (" on task-related content" if task_cont > 0.4 else "")
+            return {"intent": "working", "explanation": explanation,
+                    "confidence": 0.78, "task_alignment": max(0.55, task_cont)}
+        elif off_task_s >= 1:
+            # Typing but the searches clearly show off-task intent
+            return {"intent": "browsing",
+                    "explanation": "Typing, but searches indicate off-task activity",
+                    "confidence": 0.62, "task_alignment": task_cont}
+        else:
+            # Typing with unclear task alignment — lean working but low confidence
+            return {"intent": "working", "explanation": "Actively typing (task alignment unclear)",
+                    "confidence": 0.50, "task_alignment": max(0.35, task_cont)}
+
+    # ── Low task alignment with enough activity to signal off-task browsing ───
+    # E.g. researching something completely different on a neutral site like Google.
+    if has_task and task_cont < 0.20 and decayed > 0.12 and distraction_ratio < 0.4:
+        return {"intent": "browsing",
+                "explanation": "Current activity doesn't appear related to the stated task",
+                "confidence": 0.60, "task_alignment": task_cont}
+
+    # ── Productive domains + engagement + some task alignment ────────────────
+    if productive_ratio > 0.3 and engagement > 0.1:
+        return {"intent": "working", "explanation": "Engaged with productive tools",
+                "confidence": 0.65, "task_alignment": max(0.5, task_cont)}
+
+    # ── Task continuity: pages and searches align with stated task ────────────
+    if task_cont > 0.4:
+        return {"intent": "working",
+                "explanation": "Current pages and searches align with the stated task",
+                "confidence": 0.65, "task_alignment": task_cont}
+
+    # ── Some distraction domains but not dominant ─────────────────────────────
+    if distraction_ratio > 0.2:
+        return {"intent": "browsing", "explanation": "Some time on off-task sites",
+                "confidence": 0.58, "task_alignment": 0.30}
+
+    # ── Moderate activity, low signals both ways ──────────────────────────────
+    if decayed > 0.25 and distraction_ratio < 0.15 and task_cont > 0.15:
+        return {"intent": "working", "explanation": "Active browsing, moderate task alignment",
+                "confidence": 0.48, "task_alignment": max(0.4, task_cont)}
+
+    # ── Almost no activity ────────────────────────────────────────────────────
+    if decayed < 0.05:
+        return {"intent": "break", "explanation": "Very little activity detected",
+                "confidence": 0.52, "task_alignment": 0.2}
+
+    # ── Final fallback ────────────────────────────────────────────────────────
+    return {"intent": "working", "explanation": "Low activity — monitoring",
+            "confidence": 0.38, "task_alignment": 0.5}
+
+
+# ── DB HELPERS ───────────────────────────────────────────────────────────────
+def _normalize_event(e: dict) -> dict:
+    """
+    The events API returns camelCase keys (eventType, pageTitle, sessionId).
+    ContextFeatureBuilder expects snake_case (event_type, page_title, session_id).
+    Normalise at the fetch boundary so the feature builder doesn't need to change.
+    """
+    return {
+        "event_type": e.get("eventType") or e.get("event_type", ""),
+        "timestamp":  e.get("timestamp"),
+        "url":        e.get("url"),
+        "domain":     e.get("domain"),
+        "page_title": e.get("pageTitle") or e.get("page_title"),
+        "data":       e.get("data") or {},
+        "session_id": e.get("sessionId") or e.get("session_id"),
+    }
+
+async def fetch_recent_events(session_id: str) -> list[dict]:
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(
+                f"{BACKEND_DB_URL}/api/events/",
+                params={"session_id": session_id, "limit": 200},
+                headers={"Authorization": "Bearer INTERNAL"}
+            )
+            if resp.status_code == 200:
+                return [_normalize_event(e) for e in resp.json()]
+            return []
+    except Exception:
+        return []
+
+
+async def fetch_session_info(session_id: str) -> dict:
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            resp = await client.get(
+                f"{BACKEND_DB_URL}/api/sessions/{session_id}",
+                headers={"Authorization": "Bearer INTERNAL"}
+            )
+            return resp.json() if resp.status_code == 200 else {}
+    except Exception:
+        return {}
+
+
+async def fetch_user_preferences(user_id: str) -> dict:
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            resp = await client.get(
+                f"{BACKEND_DB_URL}/api/preferences",
+                headers={"Authorization": "Bearer INTERNAL", "X-User-Id": user_id}
+            )
+            return resp.json() if resp.status_code == 200 else {}
+    except Exception:
+        return {}
+
+
+async def persist_focus_state(result: dict):
+    """Write FocusState record to DB via backend."""
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            await client.post(
+                f"{BACKEND_DB_URL}/api/sessions/{result['sessionId']}/focus-state",
+                json=result,
+                headers={"Authorization": "Bearer INTERNAL"}
+            )
+    except Exception as e:
+        logger.debug(f"Failed to persist focus state: {e}")
+
+
+def get_top_features(features: dict) -> dict:
+    important = [
+        "tab_switches_per_min", "distraction_domain_ratio", "productive_domain_ratio",
+        "typing_rate", "is_idle", "task_continuity_score", "off_task_searches",
+        "engagement_score", "decayed_activity_score"
+    ]
+    return {k: round(float(features.get(k, 0)), 3) for k in important}

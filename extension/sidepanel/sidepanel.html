@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Trackerr</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+<div class="panel">
+  <div class="header">
+    <div class="logo">
+      <div class="lm"><span class="lr"></span><span class="ld"></span></div>
+      <span class="lt">Trackerr</span>
+    </div>
+    <div class="header-right">
+      <div class="pill" id="statusPill">
+        <span class="sdot" id="sDot"></span><span id="sTxt">Idle</span>
+      </div>
+      <button class="icon-btn" id="btnDash" title="Dashboard">↗</button>
+    </div>
+  </div>
+
+  <!-- ============================================== -->
+  <!-- ADDED: Task started message banner -->
+  <!-- ============================================== -->
+  <div id="task-started-message" style="display: none; background-color: #10b981; color: white; padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; font-size: 13px; text-align: center; font-weight: 500;"></div>
+
+  <!-- ============================================== -->
+  <!-- ADDED: Scrolling status banner -->
+  <!-- ============================================== -->
+  <div id="scrolling-status" style="display: none; background-color: #f59e0b; color: white; padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; font-size: 13px; text-align: center; font-weight: 500;"></div>
+
+  <!-- START SCREEN -->
+  <div id="viewStart" class="start-screen">
+    <div class="start-inner">
+      <div class="start-mark"><div class="start-ring"></div><div class="start-dot"></div></div>
+      <h2 class="start-title">Ready to focus?</h2>
+      <p class="start-sub">What are you working on today?</p>
+      <input type="text" id="taskIn" class="sinput" placeholder="e.g. Writing report, Reviewing code..." maxlength="120">
+      <textarea id="taskDescIn" class="stextarea" placeholder="Add context (optional)" rows="2" maxlength="300"></textarea>
+      <button class="start-btn" id="btnStart">
+        <span class="sbdot" id="sbDot"></span>
+        <span id="sbTxt">Start Tracking</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ACTIVE SCREEN -->
+  <div id="viewActive" class="hidden active-view">
+    <div class="focus-bar">
+      <div class="fb-row"><span class="fb-label">Focus Score</span><span class="fb-val" id="focusVal">—</span></div>
+      <div class="fb-track"><div class="fb-fill" id="focusFill"></div></div>
+      <div class="fb-intent" id="focusIntent">Analyzing...</div>
+    </div>
+
+    <div class="distract-banner hidden" id="distractBanner">
+      <span>⚠️</span>
+      <div><div class="db-title">You seem distracted</div><div class="db-msg" id="dbMsg">Get back to your task</div></div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="feed">Live Feed</button>
+      <button class="tab" data-tab="task">Task</button>
+      <button class="tab" data-tab="stats">Stats</button>
+    </div>
+
+    <!-- FEED TAB: events (top, scrollable) + notes (bottom, fixed) -->
+    <div class="tab-content tab-split" id="tab-feed">
+      <div class="feed-section">
+        <div class="feed-header"><span class="flabel">Activity</span><span class="ev-counter" id="evCounter" style="font-size:9px;color:var(--text3);margin-left:4px;"></span><button class="clear-btn" id="btnClear">clear</button></div>
+        <div class="feed" id="feed"><div class="feed-empty">Tracking your activity...</div></div>
+      </div>
+      <div class="notes-section">
+        <div class="notes-header">
+          <span class="flabel notes-flabel">Notes</span>
+          <span class="notes-hint" id="notesSaved"></span>
+        </div>
+        <textarea id="notesArea" class="notes-area" placeholder="Keep track of important notes"></textarea>
+      </div>
+    </div>
+
+    <!-- TASK TAB: just shows current task + pause + stop -->
+    <div class="tab-content hidden" id="tab-task">
+      <div class="tsec">
+        <div class="slabel">Current Task</div>
+        <div class="tbox"><span class="tname" id="tName">—</span><span class="tdesc" id="tDesc"></span></div>
+        <button class="stop-btn" id="btnStop" style="margin-top:8px">Stop Session</button>
+      </div>
+    </div>
+
+    <!-- STATS TAB -->
+    <div class="tab-content hidden" id="tab-stats">
+      <div class="stats-grid">
+        <div class="stat"><span class="sv" id="stDur">—</span><span class="sl">Duration</span></div>
+        <div class="stat"><span class="sv" id="stEvt">0</span><span class="sl">Events</span></div>
+        <div class="stat"><span class="sv" id="stSwt">0</span><span class="sl">Tab Switches</span></div>
+        <div class="stat"><span class="sv" id="stDis">0</span><span class="sl">Distractions</span></div>
+      </div>
+      <button class="stop-btn" id="btnStop2" style="margin-top:12px">Stop Session</button>
+    </div>
+  </div>
+</div>
+<script src="sidepanel.js"></script>
+</body>
+</html>

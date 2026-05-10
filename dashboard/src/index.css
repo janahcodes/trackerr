@@ -1,0 +1,45 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+:root {
+  --bg: #07070d;
+  --bg2: #0e0e18;
+  --bg3: #161624;
+  --bg4: #1e1e30;
+  --border: #252538;
+  --border2: #30304a;
+  --accent: #6366f1;
+  --accent-dim: #6366f122;
+  --accent2: #8b5cf6;
+  --green: #10b981;
+  --green-dim: #10b98118;
+  --red: #ef4444;
+  --red-dim: #ef444418;
+  --yellow: #f59e0b;
+  --yellow-dim: #f59e0b18;
+  --text: #f1f1f8;
+  --text2: #9494b0;
+  --text3: #55556a;
+  --text4: #333348;
+  --font: 'Plus Jakarta Sans', sans-serif;
+  --font-mono: 'Inter', sans-serif;
+  --radius: 8px;
+  --radius-lg: 14px;
+  --transition: all 0.18s ease;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+::-webkit-scrollbar { width: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+a { color: inherit; text-decoration: none; }
+button { cursor: pointer; font-family: inherit; }
+input, textarea, select { font-family: inherit; }

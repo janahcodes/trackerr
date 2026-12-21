@@ -1,0 +1,5 @@
+# Which apps count as work and which as distractions. Copied to my_apps.txt on the
+# first run; edit my_apps.txt (it stays on your computer). Use the names shown in
+# the menu bar, separated by commas. Apps not listed count as "other".
+work: Notes, Code, Visual Studio Code, Cursor, Terminal, iTerm2, Xcode, PyCharm, Microsoft Word, Microsoft Excel, Microsoft PowerPoint, Pages, Numbers, Keynote, Preview, Notion, Obsidian, Zoom
+distraction: Messages, WhatsApp, Discord, Telegram, Music, Spotify, TV, Photos, FaceTime, Steam

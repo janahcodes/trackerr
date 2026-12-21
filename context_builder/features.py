@@ -33,6 +33,24 @@ DISTRACTION_DOMAINS = {
 }
 
 
+# Apps outside the browser, as the Mac helper names them. Lower case.
+# Your own list in desktop/my_apps.txt is sent by the helper and wins over these.
+BROWSER_APPS = {"google chrome", "chrome", "safari", "arc", "firefox", "brave browser", "microsoft edge"}
+WORK_APPS = {
+    "notes", "code", "visual studio code", "cursor", "terminal", "iterm2",
+    "xcode", "pycharm", "jupyterlab", "microsoft word", "microsoft excel", "microsoft powerpoint",
+    "pages", "numbers", "keynote", "preview", "notion", "obsidian", "docker desktop", "zoom",
+}
+DISTRACTION_APPS = {
+    "messages", "whatsapp", "discord", "telegram", "music", "spotify", "tv", "photos",
+    "facetime", "instagram", "tiktok", "steam", "netflix",
+}
+# The Mac shows this when the screen is locked.
+LOCKED_APPS = {"loginwindow", "screensaverengine"}
+AWAY_AFTER_S = 180
+DESKTOP_FRESH_S = 45  # helper reports every 15 seconds
+
+
 NEUTRAL_DOMAINS = {
     "google.com", "bing.com", "wikipedia.org", "news.ycombinator.com"
 }
@@ -79,6 +97,7 @@ class ContextFeatureBuilder:
         domain_features = self._domain_features(recent)
         decay_features = self._temporal_decay_features(recent, now)
         task_cont = self._task_continuity(recent, task)
+        desktop = self.desktop_features(recent, now)
 
         # Combine all numeric features
         features = {
@@ -90,6 +109,7 @@ class ContextFeatureBuilder:
             **domain_features,
             **decay_features,
             **task_cont,
+            **desktop,
         }
 
         # Apply user preference adjustments
@@ -106,6 +126,7 @@ class ContextFeatureBuilder:
             "currentDomain": self._get_current_domain(recent),
             "currentTitle": self._get_current_title(recent),
             "sessionTask": task,
+            "desktopApp": self._desktop_app(recent, now),
         }
 
         return {
@@ -211,6 +232,37 @@ class ContextFeatureBuilder:
             "window_blur_count": window_blur,
             "avg_event_gap_s": sum(gaps) / len(gaps) if gaps else 0,
             "max_event_gap_s": max(gaps) if gaps else 0,
+        }
+
+    def _desktop_app(self, events: list[dict], now: datetime) -> str:
+        """App in front, from the Mac helper's latest report, or "" if the helper is not running."""
+        reports = [e for e in events if e["event_type"] == "DESKTOP_ACTIVITY"]
+        if not reports:
+            return ""
+        ts = self._get_ts(reports[-1])
+        if not ts or (now - ts).total_seconds() > DESKTOP_FRESH_S:
+            return ""
+        return str(reports[-1]["data"].get("app") or "")
+
+    def desktop_features(self, events: list[dict], now: datetime) -> dict:
+        """What the Mac helper saw. All zero when it is not running, so Chrome-only use is unchanged."""
+        app = self._desktop_app(events, now).strip().lower()
+        if not app:
+            return {"desktop_active": 0, "desktop_in_browser": 0, "desktop_work_app": 0,
+                    "desktop_distraction_app": 0, "desktop_away": 0, "desktop_locked": 0, "desktop_idle_s": 0}
+        reports = [e for e in events if e["event_type"] == "DESKTOP_ACTIVITY"]
+        idle = float(reports[-1]["data"].get("idleSeconds") or 0)
+        mine = reports[-1]["data"].get("category")  # "work", "distraction" or "other"
+        work = mine == "work" if mine else app in WORK_APPS
+        distraction = mine == "distraction" if mine else app in DISTRACTION_APPS
+        return {
+            "desktop_active": 1,
+            "desktop_in_browser": int(app in BROWSER_APPS),
+            "desktop_work_app": int(work),
+            "desktop_distraction_app": int(distraction),
+            "desktop_away": int(idle >= AWAY_AFTER_S or app in LOCKED_APPS),
+            "desktop_locked": int(app in LOCKED_APPS),
+            "desktop_idle_s": idle,
         }
 
     def _domain_features(self, events: list[dict]) -> dict:

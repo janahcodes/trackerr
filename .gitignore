@@ -8,3 +8,4 @@ dist/
 venv/
 .venv/
 ml/models/
+desktop/my_apps.txt

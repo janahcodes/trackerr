@@ -12,6 +12,8 @@ import asyncio
 import httpx
 import logging
 import json
+import math
+import os
 from datetime import datetime, timezone
 from typing import Any
 
@@ -20,10 +22,11 @@ from features import ContextFeatureBuilder
 logger = logging.getLogger(__name__)
 
 # Service URLs
-BACKEND_DB_URL = "http://localhost:8000"
-EMBEDDING_URL = "http://localhost:8002"
-VLLM_URL = "http://localhost:8080/v1"
-LGB_URL = "http://localhost:8003"
+BACKEND_DB_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
+EMBEDDING_URL = os.getenv("EMBEDDING_URL", "http://localhost:8002")
+VLLM_URL = os.getenv("LLM_URL", "http://localhost:8080/v1")
+LGB_URL = os.getenv("LGBM_URL", "http://localhost:8003")
+INTERNAL_TOKEN = os.getenv("INTERNAL_TOKEN", "")
 
 # Fusion weights
 W_LIGHTGBM = 0.50
@@ -135,12 +138,18 @@ async def run_lightgbm(features: dict) -> float:
     """
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
-            resp = await client.post(f"{LGB_URL}/predict", json={"features": features})
-            data = resp.json()
-            return float(data.get("distraction_probability", 0.5))
+            resp = await client.post(f"{LGB_URL}/predict", json={"features": numeric_features(features)})
+            resp.raise_for_status()
+            return float(resp.json()["distraction_probability"])
     except Exception as e:
         logger.debug(f"LightGBM unavailable, using heuristic: {e}")
         return _heuristic_score(features)
+
+
+def numeric_features(features: dict) -> dict:
+    """The model service only accepts numbers, so text features such as top_domain are left out."""
+    return {k: float(v) for k, v in features.items()
+            if isinstance(v, (int, float)) and math.isfinite(v)}
 
 
 def _heuristic_score(features: dict) -> float:
@@ -174,8 +183,8 @@ async def run_embedding_similarity(activity_text: str, task: str) -> float:
                 "text_a": task,
                 "text_b": activity_text
             })
-            data = resp.json()
-            return float(data.get("similarity", 0.5))
+            resp.raise_for_status()
+            return float(resp.json()["similarity"])
     except Exception as e:
         logger.debug(f"Embedding service unavailable: {e}")
         return _keyword_similarity(activity_text, task)
@@ -419,7 +428,7 @@ async def fetch_recent_events(session_id: str) -> list[dict]:
             resp = await client.get(
                 f"{BACKEND_DB_URL}/api/events/",
                 params={"session_id": session_id, "limit": 200},
-                headers={"Authorization": "Bearer INTERNAL"}
+                headers={"Authorization": f"Bearer {INTERNAL_TOKEN}"}
             )
             if resp.status_code == 200:
                 return [_normalize_event(e) for e in resp.json()]
@@ -433,7 +442,7 @@ async def fetch_session_info(session_id: str) -> dict:
         async with httpx.AsyncClient(timeout=3.0) as client:
             resp = await client.get(
                 f"{BACKEND_DB_URL}/api/sessions/{session_id}",
-                headers={"Authorization": "Bearer INTERNAL"}
+                headers={"Authorization": f"Bearer {INTERNAL_TOKEN}"}
             )
             return resp.json() if resp.status_code == 200 else {}
     except Exception:
@@ -445,7 +454,7 @@ async def fetch_user_preferences(user_id: str) -> dict:
         async with httpx.AsyncClient(timeout=3.0) as client:
             resp = await client.get(
                 f"{BACKEND_DB_URL}/api/preferences",
-                headers={"Authorization": "Bearer INTERNAL", "X-User-Id": user_id}
+                headers={"Authorization": f"Bearer {INTERNAL_TOKEN}", "X-User-Id": user_id}
             )
             return resp.json() if resp.status_code == 200 else {}
     except Exception:
@@ -459,7 +468,7 @@ async def persist_focus_state(result: dict):
             await client.post(
                 f"{BACKEND_DB_URL}/api/sessions/{result['sessionId']}/focus-state",
                 json=result,
-                headers={"Authorization": "Bearer INTERNAL"}
+                headers={"Authorization": f"Bearer {INTERNAL_TOKEN}"}
             )
     except Exception as e:
         logger.debug(f"Failed to persist focus state: {e}")

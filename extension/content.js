@@ -63,7 +63,7 @@
 
   document.addEventListener('copy',(e)=>{
     const s=window.getSelection()?.toString()||'';
-    send('TEXT_COPIED',{textLength:s.length,preview:s.substring(0,100)});
+    send('TEXT_COPIED',{textLength:s.length});
   },{capture:true,passive:true});
 
   document.addEventListener('paste',(e)=>{
@@ -271,7 +271,6 @@
   const DASHBOARD_ORIGINS = [
     'http://localhost:3000',
     'http://127.0.0.1:3000',
-    'https://trackerr-six.vercel.app',
   ];
   if (DASHBOARD_ORIGINS.includes(location.origin) && window === window.top) {
     console.log('[trackerr-bridge] dashboard bridge active on', location.origin);

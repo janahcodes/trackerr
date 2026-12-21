@@ -1,0 +1,82 @@
+"""End-to-end check against a running Trackerr (./start.sh first).
+
+Plays a focused session and a distracted one as a made-up user, then checks
+the scores and that private data stays private. Standard library only.
+"""
+import json
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+API = "http://localhost:8000"
+
+
+def call(method, path, token=None, body=None):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(API + path, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return response.status, json.load(response)
+    except urllib.error.HTTPError as error:
+        return error.code, None
+
+
+def new_user():
+    name = f"test-{uuid.uuid4().hex[:8]}"
+    status, user = call("POST", "/api/users/register", body={
+        "email": f"{name}@example.com", "username": name, "password": uuid.uuid4().hex})
+    assert status == 200, f"register failed: {status}"
+    return user["token"]
+
+
+def play(token, task, steps):
+    """Send events ending now, two seconds apart, and return (session id, focus result)."""
+    _, session = call("POST", "/api/sessions/start", token, {"task": task})
+    sid = session["sessionId"]
+    start = int(time.time() * 1000) - len(steps) * 2000
+    events = [{"eventType": kind, "sessionId": sid, "timestamp": start + i * 2000, "data": data}
+              for i, (kind, data) in enumerate(steps)]
+    status, _ = call("POST", "/api/events/batch", token, {"events": events})
+    assert status == 200, f"events failed: {status}"
+    for _ in range(30):
+        time.sleep(1)
+        _, focus = call("GET", f"/api/sessions/{sid}/focus", token)
+        if focus and focus["focusScore"] is not None:
+            return sid, focus
+    raise AssertionError("no focus score after 30 seconds")
+
+
+paper = {"url": "https://docs.google.com/document/d/1", "title": "Speech recognition essay"}
+video = {"url": "https://www.youtube.com/watch?v=1", "title": "Funny cat compilation"}
+working = [("URL_CHANGED", paper)] + [
+    ("TYPING_STOPPED", {**paper, "wpm": 55, "durationMs": 5000, "keystrokeCount": 40})] * 12
+drifting = [("URL_CHANGED", video), ("TAB_SWITCHED", video), ("MEDIA_PLAY", video)] * 5
+task = "speech recognition essay"
+
+token, stranger = new_user(), new_user()
+focused_id, focused = play(token, task, working)
+_, distracted = play(token, task, drifting)
+_, drifted = play(token, task, working + drifting)
+_, returned = play(token, task, drifting + working)
+
+for label, r in [("focused", focused), ("distracted", distracted),
+                 ("work, then drift", drifted), ("drift, then work", returned)]:
+    print(f"{label:17} focus {r['focusScore']:.2f}  model {r['lightgbmScore']:.2f}  "
+          f"distracted {r['isDistracted']}  {r['explanation']}")
+
+checks = {
+    "focused session is not flagged": not focused["isDistracted"],
+    "distracted session is flagged": distracted["isDistracted"],
+    "clear gap between them": focused["focusScore"] - distracted["focusScore"] > 0.3,
+    "model service is really used": abs(focused["lightgbmScore"] - distracted["lightgbmScore"]) > 0.05,
+    "old master token is rejected": call("GET", "/api/events", "INTERNAL")[0] == 401,
+    "strangers cannot see a session": call("GET", f"/api/sessions/{focused_id}/focus", stranger)[0] == 404,
+    "users cannot write scores": call("POST", f"/api/sessions/{focused_id}/focus-state", token, {})[0] == 403,
+}
+for name, ok in checks.items():
+    print("PASS" if ok else "FAIL", name)
+raise SystemExit(0 if all(checks.values()) else 1)

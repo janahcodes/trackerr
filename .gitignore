@@ -1,0 +1,10 @@
+.env
+.DS_Store
+.Rhistory
+__pycache__/
+.pytest_cache/
+node_modules/
+dist/
+venv/
+.venv/
+ml/models/

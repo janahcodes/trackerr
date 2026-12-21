@@ -1,6 +1,6 @@
 // background.js — Trackerr Service Worker
-const BACKEND = 'https://trackerr-backend-production.up.railway.app';
-const DASHBOARD_URL = 'https://trackerr-six.vercel.app';
+const BACKEND = 'http://localhost:8000';
+const DASHBOARD_URL = 'http://localhost:3000';
 // All origins that host the dashboard (used for tab queries and bridge detection)
 const DASHBOARD_TAB_PATTERNS = [
   `${DASHBOARD_URL}/*`,

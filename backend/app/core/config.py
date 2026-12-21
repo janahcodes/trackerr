@@ -5,7 +5,8 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "change-me-in-production-use-long-random-string"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7
-    REDIS_URL: str = "redis://localhost:6379/0"
+    # Shared with the context builder only. Empty means internal access is off.
+    INTERNAL_TOKEN: str = ""
     CONTEXT_BUILDER_URL: str = "http://localhost:8001"
     DISTRACTION_THRESHOLD: float = 0.7
 

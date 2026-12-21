@@ -106,6 +106,8 @@ async def get_session(session_id: str, db: AsyncSession = Depends(get_db), curre
 
 @router.get("/{session_id}/focus")
 async def get_focus(session_id: str, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
+    owned = await db.scalar(select(Session.id).where(Session.id == session_id, Session.user_id == current_user.id))
+    if not owned: raise HTTPException(404, "Not found")
     r = await db.execute(select(FocusState).where(FocusState.session_id == session_id).order_by(desc(FocusState.timestamp)).limit(1))
     fs = r.scalar_one_or_none()
     if not fs:
@@ -136,7 +138,9 @@ async def update_notes(session_id: str, body: dict[str, Any], db: AsyncSession =
     return {"ok": True}
 
 @router.post("/{session_id}/focus-state")
-async def store_focus_state(session_id: str, body: dict[str, Any], db: AsyncSession = Depends(get_db)):
+async def store_focus_state(session_id: str, body: dict[str, Any], db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
+    if current_user.id != "internal":
+        raise HTTPException(403, "Only the scoring service can save focus states")
     r = await db.execute(select(Session).where(Session.id == session_id))
     s = r.scalar_one_or_none()
     if not s: raise HTTPException(404, "Not found")

@@ -1,6 +1,6 @@
 // popup.js
-const BACKEND = 'https://trackerr-backend-production.up.railway.app';
-const DASH_URL = 'https://trackerr-six.vercel.app';
+const BACKEND = 'http://localhost:8000';
+const DASH_URL = 'http://localhost:3000';
 let timerInterval = null, pollInterval = null;
 
 async function openSidePanel() {

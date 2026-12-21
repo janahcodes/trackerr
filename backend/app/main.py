@@ -1,9 +1,12 @@
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import logging
 
-from app.database import engine, Base
+from sqlalchemy import select
+
+from app.database import engine, Base, AsyncSessionLocal
+from app.models import Session
 from app.routers import events, sessions, users, analytics, calendar, preferences, training
 from app.core.websocket_manager import ws_manager
 from app.core.auth import verify_token
@@ -38,7 +41,8 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://localhost:5173", "chrome-extension://*", "*"],
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origin_regex=r"chrome-extension://.*",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -54,12 +58,18 @@ app.include_router(training.router,    prefix="/api/training",    tags=["trainin
 
 @app.websocket("/ws/session/{session_id}")
 async def websocket_endpoint(websocket: WebSocket, session_id: str, token: str | None = None):
-    if token:
-        try:
-            verify_token(token)
-        except Exception:
-            await websocket.close(code=1008)
-            return
+    # Only the session's owner may watch it live.
+    try:
+        user_id = verify_token(token or "").get("sub")
+        async with AsyncSessionLocal() as db:
+            owned = await db.scalar(
+                select(Session.id).where(Session.id == session_id, Session.user_id == user_id)
+            )
+    except HTTPException:
+        owned = None
+    if not owned:
+        await websocket.close(code=1008)
+        return
     await ws_manager.connect(websocket, session_id)
     try:
         while True:

@@ -1,0 +1,70 @@
+# Start with ./start.sh, which creates .env with random secrets first.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: trackerr
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?run ./start.sh}
+      POSTGRES_DB: trackerr
+    volumes: [db_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trackerr"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build: ./backend
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://trackerr:${DB_PASSWORD}@db:5432/trackerr
+      CONTEXT_BUILDER_URL: http://context_builder:8001
+      SECRET_KEY: ${SECRET_KEY:?run ./start.sh}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?run ./start.sh}
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  context_builder:
+    build: ./context_builder
+    environment:
+      BACKEND_URL: http://backend:8000
+      LGBM_URL: http://lgbm:8003
+      EMBEDDING_URL: http://embeddings:8002
+      LLM_URL: ${LLM_URL:-http://localhost:8080/v1}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+
+  lgbm:
+    build: { context: ./ml, dockerfile: Dockerfile.lgbm }
+    volumes: [ml_models:/app/models]
+
+  dashboard:
+    image: node:20-alpine
+    working_dir: /app
+    volumes:
+      - ./dashboard:/app
+      - dashboard_modules:/app/node_modules
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      VITE_HOST: 0.0.0.0
+      API_TARGET: http://backend:8000
+    command: sh -c "[ -x node_modules/.bin/vite ] || npm ci --no-audit --no-fund --fetch-retries=5; npm run dev"
+    restart: on-failure
+    depends_on:
+      backend: { condition: service_healthy }
+
+  # Optional, needs about 4 GB of free memory: docker compose --profile full up -d
+  embeddings:
+    profiles: [full]
+    build: { context: ./ml, dockerfile: Dockerfile.embeddings }
+    volumes: [hf_cache:/root/.cache/huggingface]
+
+volumes:
+  db_data:
+  ml_models:
+  hf_cache:
+  dashboard_modules:

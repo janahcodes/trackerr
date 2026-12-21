@@ -1,6 +1,6 @@
 // sidepanel.js
-const BACKEND = 'https://trackerr-backend-production.up.railway.app';
-const DASH = 'https://trackerr-six.vercel.app/';
+const BACKEND = 'http://localhost:8000';
+const DASH = 'http://localhost:3000/';
 let stats = { events:0, switches:0, distractions:0, start:null };
 let pollInt = null, statsInt = null, pollEventsInt = null, lastEventTs = 0;
 let stickyDistracted = false; // stays true until focus genuinely recovers above 60%

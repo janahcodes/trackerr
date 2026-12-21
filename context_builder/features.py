@@ -67,7 +67,8 @@ class ContextFeatureBuilder:
             return self._empty_context(task)
 
         now = datetime.now(timezone.utc)
-        recent = self._filter_recent(events, now)
+        # The API returns newest first; everything below expects the newest event last.
+        recent = sorted(self._filter_recent(events, now), key=self._get_ts)
 
         # ── Feature groups ──────────────────────────────────────────────────
         time_features = self._time_features(recent, now)

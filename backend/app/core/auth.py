@@ -1,3 +1,4 @@
+import secrets
 from datetime import datetime, timedelta, timezone
 from jose import JWTError, jwt
 import bcrypt
@@ -34,7 +35,9 @@ async def get_current_user(
 ):
     from app.models import User
     # Allow internal service calls
-    if credentials.credentials == "INTERNAL":
+    if settings.INTERNAL_TOKEN and secrets.compare_digest(
+        credentials.credentials.encode(), settings.INTERNAL_TOKEN.encode()
+    ):
         return type('User', (), {'id': 'internal', 'username': 'internal'})()
     payload = verify_token(credentials.credentials)
     user_id = payload.get("sub")

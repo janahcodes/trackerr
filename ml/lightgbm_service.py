@@ -107,6 +107,12 @@ def predict(req: PredictRequest):
 
 def _heuristic(f: dict) -> float:
     multiplier = f.get("distraction_sensitivity_multiplier", 1.0)
+    # Away from the computer for 3 minutes or more.
+    if f.get("system_idle_s", 0) >= 180:
+        return max(0.0, min(1.0, 0.8 * multiplier))
+    # Outside Chrome without the Mac helper: unknown, so stay in the middle.
+    if not f.get("desktop_active") and not f.get("chrome_focused", 1) and f.get("outside_chrome_s", 0) >= 60:
+        return 0.4
     # The Mac helper says you are outside the browser: the app and idle time decide.
     if f.get("desktop_active") and not f.get("desktop_in_browser"):
         if f.get("desktop_away"):

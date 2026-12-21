@@ -86,7 +86,10 @@ class ContextFeatureBuilder:
 
         now = datetime.now(timezone.utc)
         # The API returns newest first; everything below expects the newest event last.
-        recent = sorted(self._filter_recent(events, now), key=self._get_ts)
+        ordered = sorted((e for e in events if self._get_ts(e)), key=self._get_ts)
+        # Behaviour features use the last 2 minutes of real activity. Background pings
+        # (Chrome checking in while it is not in front) are not activity.
+        recent = [e for e in self._filter_recent(ordered, now) if self._is_activity(e)]
 
         # ── Feature groups ──────────────────────────────────────────────────
         time_features = self._time_features(recent, now)
@@ -97,7 +100,8 @@ class ContextFeatureBuilder:
         domain_features = self._domain_features(recent)
         decay_features = self._temporal_decay_features(recent, now)
         task_cont = self._task_continuity(recent, task)
-        desktop = self.desktop_features(recent, now)
+        desktop = self.desktop_features(ordered, now)
+        state = self.state_features(ordered, now)
 
         # Combine all numeric features
         features = {
@@ -110,7 +114,10 @@ class ContextFeatureBuilder:
             **decay_features,
             **task_cont,
             **desktop,
+            **state,
         }
+        # Idle comes from the system's own idle signal, however long ago it changed.
+        features["is_idle"] = int(state["system_idle_s"] > 0)
 
         # Apply user preference adjustments
         if preferences:
@@ -233,6 +240,43 @@ class ContextFeatureBuilder:
             "avg_event_gap_s": sum(gaps) / len(gaps) if gaps else 0,
             "max_event_gap_s": max(gaps) if gaps else 0,
         }
+
+    @staticmethod
+    def _is_activity(event: dict) -> bool:
+        kind = event["event_type"]
+        if kind == "EXTENDED_INACTIVITY":
+            return False
+        if kind == "HEARTBEAT":
+            return bool(event.get("data", {}).get("windowFocused"))
+        return True
+
+    def state_features(self, events: list[dict], now: datetime) -> dict:
+        """Is Chrome in front, and is the computer idle? Read from all fetched events (about 15 minutes),
+        because these change rarely and the last change can be older than the 2-minute window."""
+        focused, since = True, None
+        for e in events:
+            kind, data = e["event_type"], e.get("data", {})
+            if kind == "WINDOW_FOCUSED" or (kind == "HEARTBEAT" and data.get("windowFocused")):
+                state = True
+            elif kind == "WINDOW_BLURRED" or (kind == "HEARTBEAT" and data.get("windowFocused") is False):
+                state = False
+            else:
+                continue
+            if state != focused or since is None:
+                focused, since = state, self._get_ts(e)
+        outside = 0.0 if focused or not since else (now - since).total_seconds()
+
+        idle_s, locked = 0.0, 0
+        changes = [e for e in events if e["event_type"] == "IDLE_STATE_CHANGED"]
+        if changes:
+            last = changes[-1]
+            state = last.get("data", {}).get("state")
+            if state in ("idle", "locked"):
+                # Chrome says "idle" after 60 seconds without input, so add those 60 seconds.
+                idle_s = (now - self._get_ts(last)).total_seconds() + (60 if state == "idle" else 0)
+                locked = int(state == "locked")
+        return {"chrome_focused": int(focused), "outside_chrome_s": outside,
+                "system_idle_s": idle_s, "system_locked": locked}
 
     def _desktop_app(self, events: list[dict], now: datetime) -> str:
         """App in front, from the Mac helper's latest report, or "" if the helper is not running."""

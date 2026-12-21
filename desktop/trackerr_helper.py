@@ -8,7 +8,8 @@ Nothing else: no window titles, no screenshots, no typing. It needs no
 special Mac permissions. When you come back after 3 minutes away, it asks
 what you were doing, and your answer helps train your focus model.
 
-Run:  python3 desktop/trackerr_helper.py      (stop with Ctrl+C)
+Run:  double-click "Start Mac helper.command", or python3 desktop/trackerr_helper.py
+      (stop with Ctrl+C or by closing the window)
 """
 import getpass
 import json
@@ -102,13 +103,30 @@ def call(method, path, token=None, body=None):
         return json.load(r)
 
 
-def sign_in() -> str:
+KEYCHAIN = ["-s", "trackerr-helper", "-a", "login"]
+
+
+def saved_token() -> str | None:
+    """The sign-in from last time, kept in your Mac's Keychain (your password is never saved)."""
+    r = subprocess.run(["security", "find-generic-password", *KEYCHAIN, "-w"], capture_output=True, text=True)
+    return r.stdout.strip() or None
+
+
+def sign_in(force: bool = False) -> str:
     if os.getenv("TRACKERR_TOKEN"):
         return os.environ["TRACKERR_TOKEN"]
+    if not force and (token := saved_token()):
+        try:
+            call("GET", "/api/users/me", token)
+            return token
+        except urllib.error.HTTPError:
+            pass  # expired: sign in again
     print("Sign in with your Trackerr account (it stays on this computer).")
     email = input("Email: ").strip()
     password = getpass.getpass("Password: ")
-    return call("POST", "/api/users/login", body={"email": email, "password": password})["token"]
+    token = call("POST", "/api/users/login", body={"email": email, "password": password})["token"]
+    subprocess.run(["security", "add-generic-password", *KEYCHAIN, "-w", token, "-U"], capture_output=True)
+    return token
 
 
 def active_session(token) -> str | None:

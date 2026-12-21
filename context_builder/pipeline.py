@@ -81,7 +81,7 @@ async def run_pipeline(session_id: str, user_id: str, latest_data: dict) -> dict
         llm_data = llm_result if isinstance(llm_result, dict) else {"intent": "unknown", "confidence": 0.5, "task_alignment": 0.5, "explanation": "Model unavailable"}
 
         # Outside the browser, page text says nothing about the current activity.
-        if features.get("desktop_active") and not features.get("desktop_in_browser"):
+        if desktop_intent(features):
             embed_alignment = 0.5
 
         llm_intent_alignment = 1.0 - llm_data.get("task_alignment", 0.5)
@@ -299,8 +299,22 @@ async def run_llm_reasoning(text: str, task: str, features: dict, preferences: d
 
 
 def desktop_intent(features: dict) -> dict | None:
-    """Decides from the Mac helper when you are not in the browser. None means: use the browser rules."""
-    if not features.get("desktop_active") or features.get("desktop_in_browser"):
+    """Decides when you are away or outside the browser. None means: use the browser rules."""
+    if features.get("system_locked") and features.get("system_idle_s", 0) >= AWAY_AFTER_S:
+        return {"intent": "away", "explanation": "Screen is locked",
+                "confidence": 0.8, "task_alignment": 0.2}
+    if features.get("system_idle_s", 0) >= AWAY_AFTER_S:
+        minutes = round(features["system_idle_s"] / 60)
+        return {"intent": "away", "explanation": f"No keyboard or mouse for about {minutes} min",
+                "confidence": 0.7, "task_alignment": 0.2}
+    if not features.get("desktop_active"):
+        if not features.get("chrome_focused", 1) and features.get("outside_chrome_s", 0) >= 60:
+            minutes = max(1, round(features["outside_chrome_s"] / 60))
+            return {"intent": "elsewhere",
+                    "explanation": f"Outside Chrome for {minutes} min. Start the Mac helper to see which app",
+                    "confidence": 0.4, "task_alignment": 0.5}
+        return None
+    if features.get("desktop_in_browser"):
         return None
     minutes = round(features.get("desktop_idle_s", 0) / 60)
     if features.get("desktop_locked"):
@@ -317,6 +331,9 @@ def desktop_intent(features: dict) -> dict | None:
                 "confidence": 0.75, "task_alignment": 0.8}
     return {"intent": "working", "explanation": "Active in another app",
             "confidence": 0.45, "task_alignment": 0.5}
+
+
+AWAY_AFTER_S = 180
 
 
 def _rule_based_intent(features: dict, task: str) -> dict:

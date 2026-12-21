@@ -22,9 +22,7 @@ You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) and C
 ## Work outside Chrome (Mac)
 Chrome can't see you in other apps, so on its own Trackerr can't tell working in Notes from being on your phone. The Mac helper fills that gap:
 
-```bash
-python3 desktop/trackerr_helper.py    # sign in once, leave it running, Ctrl+C to stop
-```
+Double-click `desktop/Start Mac helper.command` (or run `python3 desktop/trackerr_helper.py`). Sign in the first time; the login is kept in your Mac's Keychain. Close the window to stop it.
 
 While a session is on, it reports every 15 seconds **only** the name of the app in front and how long since you last touched the keyboard, mouse or trackpad. No window titles, no screenshots, no typing, and no special Mac permissions.
 
@@ -33,6 +31,7 @@ While a session is on, it reports every 15 seconds **only** the name of the app 
 | A work app such as Notes or VS Code, while you use it | Focused |
 | Messages, Music, WhatsApp and similar apps | Distracted |
 | No input for 3 minutes, or a locked screen | Away |
+| Outside Chrome, helper not running | Unknown: it says so instead of guessing |
 
 When you come back after being away, it asks what you were doing: phone, break, or thinking/reading. Those answers become training labels for the focus model. You choose which apps count as work or distraction in `desktop/my_apps.txt`, made on the first run. It stays on your computer.
 

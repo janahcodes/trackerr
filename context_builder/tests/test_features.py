@@ -73,3 +73,44 @@ def test_my_own_app_list_wins():
     assert build([e])["desktop_work_app"] == 1
     e["data"]["category"] = "distraction"
     assert build([e])["desktop_distraction_app"] == 1
+
+
+def ping(seconds_ago, focused):
+    e = event(seconds_ago, "HEARTBEAT")
+    e["data"] = {"activeUrl": "http://localhost:3000/", "windowFocused": focused}
+    return e
+
+
+def chrome(seconds_ago, kind):
+    return event(seconds_ago, kind)
+
+
+def test_background_pings_are_not_activity():
+    # Jana's session: Chrome lost focus 6 minutes ago, then only pings and silence.
+    events = [chrome(400, "WINDOW_BLURRED")] + [ping(s, False) for s in range(5, 400, 5)]
+    events += [event(s, "EXTENDED_INACTIVITY") for s in range(30, 400, 30)]
+    f = build(events)
+    assert f["chrome_focused"] == 0 and f["outside_chrome_s"] >= 390
+    assert f["unique_domains"] == 0  # the dashboard tab in the background does not count
+
+
+def test_outside_chrome_without_helper_is_unknown_not_working():
+    from pipeline import desktop_intent
+    events = [chrome(400, "WINDOW_BLURRED")] + [ping(s, False) for s in range(5, 400, 5)]
+    assert desktop_intent(build(events))["intent"] == "elsewhere"
+
+
+def test_old_idle_signal_still_counts():
+    from pipeline import desktop_intent
+    events = [chrome(500, "WINDOW_FOCUSED"), event(400, "IDLE_STATE_CHANGED", state="idle")]
+    events += [ping(s, True) for s in range(5, 400, 5)]
+    f = build(events)
+    assert f["is_idle"] == 1 and f["system_idle_s"] >= 450
+    assert desktop_intent(f)["intent"] == "away"
+
+
+def test_reading_in_chrome_still_works():
+    from pipeline import desktop_intent
+    events = [chrome(100, "WINDOW_FOCUSED"), event(90, "URL_CHANGED")] + [ping(s, True) for s in range(5, 90, 5)]
+    f = build(events)
+    assert f["chrome_focused"] == 1 and desktop_intent(f) is None

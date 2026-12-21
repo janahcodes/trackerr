@@ -108,7 +108,7 @@ async function syncSession() {
         console.log('[trackerr] picked up active session', sessionId);
       }
     } else if (sessionActive) {
-      sessionActive = false; sessionId = null; recentEvents = [];
+      stopHelper(); sessionActive = false; sessionId = null; recentEvents = [];
       await chrome.storage.local.set({ sessionId: null, sessionActive: false });
       chrome.action.setBadgeText({ text: '' });
       console.log('[trackerr] session ended (backend has none)');
@@ -180,7 +180,36 @@ chrome.windows.onFocusChanged.addListener(async (wid) => {
   await _ready; if (!sessionActive) return;
   windowFocused = wid !== chrome.windows.WINDOW_ID_NONE;
   q(windowFocused ? 'WINDOW_FOCUSED' : 'WINDOW_BLURRED', { windowId: wid });
+  if (windowFocused) stopHelper(); else startHelper();
 });
+
+// ==============================================
+// MAC HELPER (native messaging): runs only while you are outside Chrome
+// ==============================================
+let helperPort = null;
+
+function startHelper() {
+  if (helperPort || !sessionActive) return;
+  try {
+    helperPort = chrome.runtime.connectNative('com.trackerr.helper');
+  } catch (_) { helperPort = null; return; }
+  helperPort.onMessage.addListener((msg) => {
+    if (!sessionActive) return;
+    if (msg.type === 'app') q('DESKTOP_ACTIVITY', { app: msg.app, idleSeconds: msg.idleSeconds, away: !!msg.away });
+    else if (msg.type === 'label') q('AWAY_LABELED', { label: msg.label, awayMinutes: msg.awayMinutes });
+    flush();
+  });
+  helperPort.onDisconnect.addListener(() => {
+    if (chrome.runtime.lastError) console.log('[trackerr-helper] not available:', chrome.runtime.lastError.message);
+    helperPort = null;
+  });
+}
+
+function stopHelper() {
+  if (!helperPort) return;
+  try { helperPort.disconnect(); } catch (_) {}
+  helperPort = null;
+}
 
 chrome.webNavigation.onCompleted.addListener(async (d) => {
   await _ready; if (!sessionActive || d.frameId!==0) return;
@@ -499,7 +528,7 @@ async function stopSession() {
       await new Promise(r => setTimeout(r, 400));
     }
   }
-  sessionActive=false; sessionId=null; recentEvents=[];
+  stopHelper(); sessionActive=false; sessionId=null; recentEvents=[];
   if (stoppedId) { lastStoppedId = stoppedId; lastStoppedAt = Date.now(); }
   await chrome.storage.local.set({sessionId:null,sessionActive:false,lastStoppedId:lastStoppedId,lastStoppedAt:lastStoppedAt});
   chrome.action.setBadgeText({text:''});

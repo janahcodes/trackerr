@@ -7,6 +7,7 @@ if [ ! -f .env ]; then
   umask 077
   for name in SECRET_KEY INTERNAL_TOKEN DB_PASSWORD; do echo "$name=$(openssl rand -hex 32)"; done > .env
 fi
+desktop/install.sh || echo "Mac helper not installed; Trackerr still works without it"
 docker compose up -d --build
 printf "Waiting for the dashboard"
 for _ in $(seq 90); do

@@ -58,7 +58,7 @@ drifting = [("URL_CHANGED", video), ("TAB_SWITCHED", video), ("MEDIA_PLAY", vide
 task = "speech recognition essay"
 
 def app(name, idle=2):
-    return ("DESKTOP_ACTIVITY", {"app": name, "idleSeconds": idle})
+    return ("DESKTOP_ACTIVITY", {"app": name, "idleSeconds": idle, "away": idle >= 180})
 
 
 in_notes = [("URL_CHANGED", paper), ("WINDOW_BLURRED", {})] + [app("Notes")] * 6
@@ -91,6 +91,7 @@ def idle_session(token):
     return call("GET", f"/api/sessions/{sid}/focus", token)[1]
 
 token, stranger = new_user(), new_user()
+call("PATCH", "/api/preferences", token, {"profileData": {"workApps": ["Notes"], "distractionApps": ["Messages"]}})
 focused_id, focused = play(token, task, working)
 _, distracted = play(token, task, drifting)
 _, drifted = play(token, task, working + drifting)
@@ -119,6 +120,8 @@ checks = {
     "Messages app is flagged": phone_app["isDistracted"],
     "outside Chrome is not called on-task": "align" not in outside["explanation"] and outside["intent"] == "elsewhere",
     "6 minutes idle is flagged": idle["isDistracted"],
+    "apps seen are offered in Preferences": call("GET", "/api/events/apps", token)[1][:2] == ["Notes", "Messages"] or
+        set(call("GET", "/api/events/apps", token)[1]) >= {"Notes", "Messages"},
     "old master token is rejected": call("GET", "/api/events", "INTERNAL")[0] == 401,
     "strangers cannot see a session": call("GET", f"/api/sessions/{focused_id}/focus", stranger)[0] == 404,
     "users cannot write scores": call("POST", f"/api/sessions/{focused_id}/focus-state", token, {})[0] == 403,

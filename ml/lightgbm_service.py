@@ -106,6 +106,18 @@ def predict(req: PredictRequest):
 
 
 def _heuristic(f: dict) -> float:
+    multiplier = f.get("distraction_sensitivity_multiplier", 1.0)
+    # The Mac helper says you are outside the browser: the app and idle time decide.
+    if f.get("desktop_active") and not f.get("desktop_in_browser"):
+        if f.get("desktop_away"):
+            score = 0.8
+        elif f.get("desktop_distraction_app"):
+            score = 0.85
+        elif f.get("desktop_work_app"):
+            score = 0.1
+        else:
+            score = 0.35
+        return max(0.0, min(1.0, score * multiplier))
     score = 0.0
     score += min(0.30, f.get("tab_switches_per_min", 0) * 0.10)
     score += f.get("distraction_domain_ratio", 0) * 0.35
@@ -114,7 +126,6 @@ def _heuristic(f: dict) -> float:
     score += (1.0 - f.get("task_continuity_score", 0.5)) * 0.15
     score -= f.get("typing_rate", 0) * 0.10
     score -= f.get("engagement_score", 0) * 0.10
-    multiplier = f.get("distraction_sensitivity_multiplier", 1.0)
     return max(0.0, min(1.0, score * multiplier))
 
 

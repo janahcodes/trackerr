@@ -3,7 +3,7 @@
 A focus tracker for Chrome. You say what you are working on, and it watches how you browse, scores your focus, and nudges you when you drift.
 
 ```
-Chrome extension -> backend (FastAPI, Postgres) -> context builder -> focus score -> dashboard (React)
+Chrome extension + Mac helper -> backend (FastAPI, Postgres) -> context builder -> focus score -> dashboard (React)
 ```
 
 ## Run it
@@ -19,6 +19,23 @@ You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) and C
 3. Reload the dashboard tab so the extension can sign in.
 4. Click the Trackerr icon, type your task and press **Start Tracking**.
 
+## Work outside Chrome (Mac)
+Chrome can't see you in other apps, so on its own Trackerr can't tell working in Notes from being on your phone. The Mac helper fills that gap:
+
+```bash
+python3 desktop/trackerr_helper.py    # sign in once, leave it running, Ctrl+C to stop
+```
+
+While a session is on, it reports every 15 seconds **only** the name of the app in front and how long since you last touched the keyboard, mouse or trackpad. No window titles, no screenshots, no typing, and no special Mac permissions.
+
+| What it sees | What Trackerr decides |
+|---|---|
+| A work app such as Notes or VS Code, while you use it | Focused |
+| Messages, Music, WhatsApp and similar apps | Distracted |
+| No input for 3 minutes, or a locked screen | Away |
+
+When you come back after being away, it asks what you were doing: phone, break, or thinking/reading. Those answers become training labels for the focus model. You choose which apps count as work or distraction in `desktop/my_apps.txt`, made on the first run. It stays on your computer.
+
 ## How the score works
 | Part | Weight | Looks at |
 |---|---|---|
@@ -33,7 +50,8 @@ Page addresses and titles, search queries, clicks, scrolling, and typing speed a
 
 ## Tests
 ```bash
-python3 tests/smoke_test.py    # with Trackerr running: plays a focused and a distracted session
+python3 tests/smoke_test.py    # with Trackerr running: plays browser and desktop sessions, checks privacy
+python3 -m pytest desktop/tests
 cd context_builder && pip install -r requirements.txt pytest && pytest
 ```
 

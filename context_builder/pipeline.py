@@ -80,6 +80,10 @@ async def run_pipeline(session_id: str, user_id: str, latest_data: dict) -> dict
         embed_alignment = embed_result if isinstance(embed_result, float) else 0.5
         llm_data = llm_result if isinstance(llm_result, dict) else {"intent": "unknown", "confidence": 0.5, "task_alignment": 0.5, "explanation": "Model unavailable"}
 
+        # Outside the browser, page text says nothing about the current activity.
+        if features.get("desktop_active") and not features.get("desktop_in_browser"):
+            embed_alignment = 0.5
+
         llm_intent_alignment = 1.0 - llm_data.get("task_alignment", 0.5)
 
         # ── Step 4: Fusion ───────────────────────────────────────────────────
@@ -294,6 +298,27 @@ async def run_llm_reasoning(text: str, task: str, features: dict, preferences: d
         return _rule_based_intent(features, task)
 
 
+def desktop_intent(features: dict) -> dict | None:
+    """Decides from the Mac helper when you are not in the browser. None means: use the browser rules."""
+    if not features.get("desktop_active") or features.get("desktop_in_browser"):
+        return None
+    minutes = round(features.get("desktop_idle_s", 0) / 60)
+    if features.get("desktop_locked"):
+        return {"intent": "away", "explanation": "Screen is locked",
+                "confidence": 0.8, "task_alignment": 0.2}
+    if features.get("desktop_away"):
+        return {"intent": "away", "explanation": f"No keyboard or mouse for about {minutes} min",
+                "confidence": 0.7, "task_alignment": 0.2}
+    if features.get("desktop_distraction_app"):
+        return {"intent": "browsing", "explanation": "Using a chat, music or media app",
+                "confidence": 0.75, "task_alignment": 0.1}
+    if features.get("desktop_work_app"):
+        return {"intent": "working", "explanation": "Active in a work app outside the browser",
+                "confidence": 0.75, "task_alignment": 0.8}
+    return {"intent": "working", "explanation": "Active in another app",
+            "confidence": 0.45, "task_alignment": 0.5}
+
+
 def _rule_based_intent(features: dict, task: str) -> dict:
     """
     Fallback rule-based intent classification (used when vLLM is unavailable).
@@ -313,6 +338,11 @@ def _rule_based_intent(features: dict, task: str) -> dict:
     decayed           = features.get("decayed_activity_score", 0)
     keystroke_count   = features.get("keystroke_count", 0)
     has_task          = bool(task and task.strip())
+
+    # ── Outside the browser (Mac helper): the app in front matters most ──────
+    desktop = desktop_intent(features)
+    if desktop:
+        return desktop
 
     # ── Clear distraction domain FIRST — passive watching counts as distraction ─
     # Checking this before the idle gate is critical: a user watching YouTube

@@ -57,14 +57,27 @@ working = [("URL_CHANGED", paper)] + [
 drifting = [("URL_CHANGED", video), ("TAB_SWITCHED", video), ("MEDIA_PLAY", video)] * 5
 task = "speech recognition essay"
 
+def app(name, idle=2):
+    return ("DESKTOP_ACTIVITY", {"app": name, "idleSeconds": idle})
+
+
+in_notes = [("URL_CHANGED", paper), ("WINDOW_BLURRED", {})] + [app("Notes")] * 6
+away = [app("Notes")] * 3 + [app("Notes", 240)] * 3
+texting = [app("Messages")] * 6
+
 token, stranger = new_user(), new_user()
 focused_id, focused = play(token, task, working)
 _, distracted = play(token, task, drifting)
 _, drifted = play(token, task, working + drifting)
 _, returned = play(token, task, drifting + working)
 
+_, notes = play(token, task, in_notes)
+_, gone = play(token, task, away)
+_, phone_app = play(token, task, texting)
+
 for label, r in [("focused", focused), ("distracted", distracted),
-                 ("work, then drift", drifted), ("drift, then work", returned)]:
+                 ("work, then drift", drifted), ("drift, then work", returned),
+                 ("working in Notes", notes), ("away from the Mac", gone), ("in Messages", phone_app)]:
     print(f"{label:17} focus {r['focusScore']:.2f}  model {r['lightgbmScore']:.2f}  "
           f"distracted {r['isDistracted']}  {r['explanation']}")
 
@@ -73,6 +86,9 @@ checks = {
     "distracted session is flagged": distracted["isDistracted"],
     "clear gap between them": focused["focusScore"] - distracted["focusScore"] > 0.3,
     "model service is really used": abs(focused["lightgbmScore"] - distracted["lightgbmScore"]) > 0.05,
+    "working in Notes is focused": not notes["isDistracted"] and notes["focusScore"] > 0.6,
+    "away from the Mac is flagged": gone["isDistracted"],
+    "Messages app is flagged": phone_app["isDistracted"],
     "old master token is rejected": call("GET", "/api/events", "INTERNAL")[0] == 401,
     "strangers cannot see a session": call("GET", f"/api/sessions/{focused_id}/focus", stranger)[0] == 404,
     "users cannot write scores": call("POST", f"/api/sessions/{focused_id}/focus-state", token, {})[0] == 403,

@@ -19,6 +19,7 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://trackerr:${DB_PASSWORD}@db:5432/trackerr
       CONTEXT_BUILDER_URL: http://context_builder:8001
+      LGBM_URL: http://lgbm:8003
       SECRET_KEY: ${SECRET_KEY:?run ./start.sh}
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?run ./start.sh}
     depends_on:

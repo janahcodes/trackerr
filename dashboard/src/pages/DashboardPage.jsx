@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useSessionStore, useAuthStore, useAnalyticsStore } from '../store'
+import { useSessionStore, useAuthStore, useAnalyticsStore, apiFetch } from '../store'
 import s from './DashboardPage.module.css'
 
 const COLORS = {
@@ -74,6 +74,37 @@ function Timer({ startedAt }) {
 }
 
 const FILTERS = ['all','nav','input','media','idle']
+
+// Your labels teach your own model. Until it beats the starter rules, the starter rules decide.
+function LabelButtons({sessionId}){
+  const [status,setStatus]=useState(null)
+  const [sent,setSent]=useState('')
+  const load=()=>apiFetch('/training/status').then(setStatus).catch(()=>{})
+  useEffect(()=>{load()},[])
+  const label=async distracted=>{
+    try{
+      await apiFetch('/training/feedback',{method:'POST',body:JSON.stringify({sessionId,distracted})})
+      setSent(distracted?'Saved: distracted':'Saved: focused')
+      setTimeout(()=>{setSent('');load()},2500)
+    }catch(_){setSent('Could not save, try again in a moment')}
+  }
+  const n=status?.labels||0, need=status?.needed||30
+  const line=!status?null:status.active
+    ? `Using your own model (${Math.round(status.modelAccuracy*100)}% vs ${Math.round(status.starterAccuracy*100)}% for the starter rules), ${n} labels`
+    : n<need ? `Learning from you: ${n} of ${need} labels. Starter rules until then.`
+    : `Your model is training on ${n} labels; the starter rules are still more accurate${status.modelAccuracy!=null?` (${Math.round(status.starterAccuracy*100)}% vs ${Math.round(status.modelAccuracy*100)}%)`:''}.`
+  return(
+    <div style={{marginTop:10}}>
+      <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+        <span className={s.muted}>Right now I was:</span>
+        <button className={s.intentBadge} style={{cursor:'pointer'}} onClick={()=>label(false)}>Focused</button>
+        <button className={`${s.intentBadge} ${s.badgeRed}`} style={{cursor:'pointer'}} onClick={()=>label(true)}>Distracted</button>
+        {sent&&<span className={s.muted}>{sent}</span>}
+      </div>
+      {line&&<p className={s.muted} style={{marginTop:6}}>{line}</p>}
+    </div>
+  )
+}
 
 export default function DashboardPage() {
   const { activeSession, sessions, focusState, liveEvents, startSession, stopSession, fetchSessions, fetchActiveSession, fetchFocusState, pushLiveEvent, clearLiveEvents, clearDistraction } = useSessionStore()
@@ -387,6 +418,7 @@ export default function DashboardPage() {
                   <div className={`${s.scoreBarFill} ${focusState.isDistracted ? s.barRed : ''}`} style={{ width: `${focusPct}%` }}/>
                 </div>
                 {focusState.explanation && <p className={s.explanation}>{focusState.explanation}</p>}
+                <LabelButtons sessionId={activeSession.sessionId || activeSession.id}/>
               </>
             ) : <p className={s.muted}>Analyzing your activity...</p>}
           </div>

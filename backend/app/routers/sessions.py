@@ -119,6 +119,7 @@ async def get_focus(session_id: str, db: AsyncSession = Depends(get_db), current
         "taskAlignment": fs.task_alignment, "lightgbmScore": fs.lightgbm_score,
         "embeddingAlignment": fs.embedding_alignment,
         "timestamp": fs.timestamp.isoformat() if fs.timestamp else None,
+        "model": (fs.context_snapshot or {}).get("model", "starter"),
     }
 
 @router.patch("/{session_id}/notes")

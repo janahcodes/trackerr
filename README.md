@@ -87,7 +87,7 @@ The dashboard's live feed still shows every event.
 The Analytics page compares the last 7 days with the 7 before (average focus, time in sessions, sessions, share of time distracted), and shows **what pulls you away**: the share of distracted moments by what you were doing, using the side panel's activity names (Shopping, Social media) or the app outside Chrome. All charts group by your local day and hour (they used to use UTC days, so an evening session landed on tomorrow).
 
 ## Your day by activity
-The Analytics page adds up your day from the side panel's activity lines: minutes of Writing, Reading, Shopping and so on, across every session that day, with each session broken down below. A page left open with no typing, scrolling or clicking counts as **Paused**, not as the activity, and a session stops counting when you stop it. Time the model was not sure about shows as **Not named yet**; naming those lines in the side panel teaches it.
+The Analytics page adds up your day from the side panel's activity lines: minutes of Writing, Reading, Shopping and so on, across every session that day, with each session broken down below. Sessions of any normal length are read from the start: heartbeats, most of what the extension sends, are left out of the query, because with them a session longer than about 1 hour 50 lost its beginning. A page left open with no typing, scrolling or clicking counts as **Paused**, not as the activity, and a session stops counting when you stop it. Time the model was not sure about shows as **Not named yet**; naming those lines in the side panel teaches it.
 
 ## What it records
 Page addresses and titles, search queries, clicks, scrolling, and typing speed and counts. It does not record what you type into pages. Everything stays in the database on your computer. Avoid private browsing such as banking during a session: page titles can reveal a lot.
@@ -106,6 +106,8 @@ python3 -m pytest desktop/tests        # the Mac helper
 cd backend && python3 -m pytest tests  # settings: refuses an example or short SECRET_KEY
 cd context_builder && pip install -r requirements.txt pytest && pytest
 ```
+
+`./test.sh` uses `.venv` when it exists, and tells you what to install when something is missing. The made-up accounts the end-to-end tests create are deleted when each test ends.
 
 The same tests run on GitHub Actions for every pull request (`.github/workflows/tests.yml`): unit tests, a dashboard build, and the end-to-end tests against a fresh copy started with random secrets. The backend will not start with a missing, example or short `SECRET_KEY`; `./start.sh` creates a random one.
 

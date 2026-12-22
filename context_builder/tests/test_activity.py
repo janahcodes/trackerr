@@ -81,3 +81,16 @@ def test_unsure_shows_the_app_name_not_a_guess():
     events = [ev(0, "DESKTOP_ACTIVITY", app="Finder", away=False)]
     t = activity.timeline(events, {}, T0 + 300 * S)
     assert t[0]["activity"] == "Finder" and t[0]["unsure"] and t[0]["pausedMinutes"] == 0, t
+
+
+def test_every_event_the_timeline_reads_is_asked_for():
+    """The timeline only fetches TIMELINE_EVENTS, so leaving out all other events must change nothing."""
+    page = {"url": "https://docs.google.com/document/d/1", "title": "Speech recognition essay - Google Docs"}
+    shop = {"url": "https://www.amazon.com/dp/B0", "title": "Noise cancelling headphones: Amazon.com: Electronics"}
+    events = [ev(0, "URL_CHANGED", **page), ev(20, "TYPING_STOPPED"), ev(60, "WINDOW_BLURRED"),
+              ev(61, "DESKTOP_ACTIVITY", app="Finder", away=False), ev(200, "DESKTOP_ACTIVITY", app="Finder", away=True),
+              ev(400, "WINDOW_FOCUSED"), ev(420, "CLICK"), ev(500, "TAB_SWITCHED", **shop), ev(520, "SCROLL_EVENT")]
+    noise = [ev(t, k, **page) for t in range(0, 900, 5) for k in ("HEARTBEAT", "MEDIA_PLAY", "IDLE_STATE_CHANGED")]
+    everything = activity.timeline(events + noise, {}, T0 + 900 * S)
+    asked_for = activity.timeline([e for e in events + noise if e["event_type"] in activity.TIMELINE_EVENTS], {}, T0 + 900 * S)
+    assert asked_for == everything and len(everything) >= 3

@@ -29,6 +29,22 @@ call("POST", f"/api/sessions/{first}/stop", token)   # stopped now; its events e
 second = session("reading", [(-2 * M, "URL_CHANGED", {"url": "https://arxiv.org/abs/1", "title": "Attention is all you need - arXiv"}),
                              (-1 * M, "SCROLL_EVENT", {"scrollPercent": 30})])
 
+# Three hours in one session: heartbeats alone (one every 5 seconds) are over 2,000 events. The
+# writing at the start must still be in the side panel and in the day.
+long_user = new_user()
+_, s3 = call("POST", "/api/sessions/start", long_user, {"task": "essay"})
+long_id = s3["sessionId"]
+beats = [(-t * 1000, "HEARTBEAT", {"activeUrl": docs["url"], "windowFocused": True}) for t in range(180 * 60, 0, -5)]
+steps = [(-180 * M, "URL_CHANGED", docs), *[(-m * M, "TYPING_STOPPED", {"keystrokeCount": 120}) for m in range(179, 120, -1)],
+         (-120 * M, "URL_CHANGED", {"url": "https://www.amazon.com/dp/B0", "title": "Wireless headphones: Amazon.com: Electronics"}),
+         *[(-m * M, "SCROLL_EVENT", {"scrollPercent": 40}) for m in range(119, 0, -1)]]
+call("POST", "/api/events/batch", long_user, {"events": [
+    {"eventType": k, "sessionId": long_id, "timestamp": now + t, "data": d} for t, k, d in sorted(beats + steps, key=lambda x: x[0])]})
+call("POST", f"/api/sessions/{long_id}/stop", long_user)
+_, panel = call("GET", f"/api/activity/session/{long_id}", long_user)
+long_got = {x["activity"]: x["minutes"] for x in panel["timeline"]}
+print("3-hour session:", long_got)
+
 # Ask as someone for whom it is midday now, so the 50 minutes just played never cross midnight
 # (run just after midnight, most of them would rightly belong to yesterday).
 utc = datetime.now(timezone.utc)
@@ -44,6 +60,7 @@ checks = {
     "both sessions are in the day": len(day["sessions"]) == 2,
     "a stopped session stops counting when it was stopped": day["sessions"][0]["total"] <= 52,
     "the page left open after shopping counts as paused, not shopping": got.get("Shopping", 99) <= 3 and got.get("Paused", 0) >= 30,
+    "a 3-hour session keeps its first hour": 58 <= long_got.get("Writing", 0) <= 62 and 118 <= long_got.get("Shopping", 0) <= 122,
     "nobody else sees this day": other and other["activities"] == [],
 }
 for name, ok in checks.items():

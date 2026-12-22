@@ -48,6 +48,9 @@ PAUSE_S = 120             # shown as "paused" after this long without typing, sc
 INPUT_EVENTS = {"TYPING_STARTED", "TYPING_STOPPED", "KEYSTROKE", "INPUT_CHANGED", "SCROLL_EVENT",
                 "CLICK", "SEARCH_PERFORMED", "TEXT_COPIED", "KEYBOARD_SHORTCUT"}
 PAGE_EVENTS = {"URL_CHANGED", "TAB_SWITCHED", "PAGE_LOADED"}
+# Everything timeline() reads. Asking for only these leaves out heartbeats (most of a session's
+# events), so a long session keeps its beginning.
+TIMELINE_EVENTS = PAGE_EVENTS | INPUT_EVENTS | {"WINDOW_BLURRED", "WINDOW_FOCUSED", "DESKTOP_ACTIVITY"}
 # Pages and apps that are not part of any task: Trackerr itself, Chrome's own pages, the
 # away question. They never start a line; time on them goes to the activity around them.
 DASHBOARD_HOST = os.getenv("DASHBOARD_HOST", "localhost:3000")

@@ -4,7 +4,7 @@ Two made-up sessions today: writing then shopping, stopped; then reading, still 
 The stopped session must not keep counting after it stopped."""
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from smoke_test import call, new_user
 
@@ -29,11 +29,15 @@ call("POST", f"/api/sessions/{first}/stop", token)   # stopped now; its events e
 second = session("reading", [(-2 * M, "URL_CHANGED", {"url": "https://arxiv.org/abs/1", "title": "Attention is all you need - arXiv"}),
                              (-1 * M, "SCROLL_EVENT", {"scrollPercent": 30})])
 
-offset = -int(datetime.now().astimezone().utcoffset().total_seconds() // 60)
-_, day = call("GET", f"/api/activity/day?date={datetime.now():%Y-%m-%d}&offset_min={offset}", token)
+# Ask as someone for whom it is midday now, so the 50 minutes just played never cross midnight
+# (run just after midnight, most of them would rightly belong to yesterday).
+utc = datetime.now(timezone.utc)
+offset = utc.hour * 60 + utc.minute - 12 * 60           # JavaScript's getTimezoneOffset(): UTC minus local
+today = (utc - timedelta(minutes=offset)).strftime("%Y-%m-%d")
+_, day = call("GET", f"/api/activity/day?date={today}&offset_min={offset}", token)
 got = {a["activity"]: a["minutes"] for a in day["activities"]}
 print("day:", got, "| sessions:", [(s["task"], s["total"]) for s in day["sessions"]])
-_, other = call("GET", f"/api/activity/day?date={datetime.now():%Y-%m-%d}&offset_min={offset}", new_user())
+_, other = call("GET", f"/api/activity/day?date={today}&offset_min={offset}", new_user())
 
 checks = {
     "writing is about 15 minutes": 13 <= got.get("Writing", 0) <= 17,

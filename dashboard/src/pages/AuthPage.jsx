@@ -51,7 +51,7 @@ export default function AuthPage() {
           )}
           <div className={s.field}>
             <label className={s.label}>PASSWORD</label>
-            <input type="password" className={s.input} placeholder="••••••••" value={form.password} onChange={e => setForm(f=>({...f,password:e.target.value}))} required />
+            <input type="password" className={s.input} placeholder={mode === 'login' ? '••••••••' : 'At least 10 characters'} value={form.password} onChange={e => setForm(f=>({...f,password:e.target.value}))} required />
           </div>
           {error && <div className={s.error}>{error}</div>}
           <button className={s.btn} type="submit" disabled={loading}>

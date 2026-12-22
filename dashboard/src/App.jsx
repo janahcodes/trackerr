@@ -7,6 +7,7 @@ import DashboardPage from './pages/DashboardPage'
 import AnalyticsPage from './pages/AnalyticsPage'
 import CalendarPage from './pages/CalendarPage'
 import PreferencesPage from './pages/PreferencesPage'
+import PrivacyPage from './pages/PrivacyPage'
 import './index.css'
 
 class ErrorBoundary extends Component {
@@ -49,6 +50,7 @@ export default function App() {
             <Route path="analytics" element={<AnalyticsPage />} />
             <Route path="calendar" element={<CalendarPage />} />
             <Route path="preferences" element={<PreferencesPage />} />
+            <Route path="privacy" element={<PrivacyPage />} />
           </Route>
         </Routes>
       </BrowserRouter>

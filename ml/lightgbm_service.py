@@ -362,6 +362,16 @@ def predict_user(req: PersonalPredictRequest):
             "reasons": list(dict.fromkeys(READABLE.get(k, k.replace("_", " ")) for k in top))}
 
 
+@app.delete("/user/{user_id}")
+def delete_user(user_id: str):
+    """Remove a person's own model, when they delete their account."""
+    removed = 0
+    for path in _paths(user_id):
+        if os.path.exists(path):
+            os.remove(path); removed += 1
+    return {"removed": removed}
+
+
 @app.get("/status/{user_id}")
 def status(user_id: str):
     _, meta = _paths(user_id)

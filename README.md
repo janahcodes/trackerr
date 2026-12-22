@@ -74,6 +74,14 @@ The "not sure" cut-off is chosen by cross-validation on the training examples (n
 
 The dashboard's live feed still shows every event.
 
+## Privacy and your data
+
+- **Never recorded:** what you type (keys are counted, never read), what you copy, paste or select (only its length), and the text of pages. `backend/tests/test_extension_privacy.py` checks every message the extension sends, so a change that leaked text would fail the tests.
+- **Take your data:** Privacy → Download my data gives one JSON file with everything kept about you (never the password hash).
+- **Delete everything:** Privacy → Delete my account asks for your password again, then removes your account, sessions, events, scores, labels and your personal model file.
+- **Accounts:** passwords need at least 10 characters and can't be common or contain your name; after 5 wrong passwords, that email waits 15 minutes.
+- Trackerr runs on your own computer. Nothing goes to an outside company unless you point the optional `LLM_URL` setting at an online service.
+
 ## This week, and what pulls you away
 
 The Analytics page compares the last 7 days with the 7 before (average focus, time in sessions, sessions, share of time distracted), and shows **what pulls you away**: the share of distracted moments by what you were doing, using the side panel's activity names (Shopping, Social media) or the app outside Chrome. All charts group by your local day and hour (they used to use UTC days, so an evening session landed on tomorrow).

@@ -5,6 +5,7 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell
 } from 'recharts'
 import styles from './AnalyticsPage.module.css'
+import DayByActivity from '../components/DayByActivity'
 
 const PERIODS = [
   { label: '7D', value: 7 },
@@ -92,6 +93,8 @@ export default function AnalyticsPage() {
       </div>
 
       {isLoading && <div className={styles.loading}>Loading analytics...</div>}
+
+      <DayByActivity />
 
       {/* Overview stats */}
       <div className={styles.statsGrid}>

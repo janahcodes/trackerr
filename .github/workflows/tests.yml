@@ -45,6 +45,6 @@ jobs:
       - run: docker compose up -d --build db backend context_builder lgbm
       - name: Wait for the backend
         run: for _ in $(seq 60); do curl -fs http://localhost:8000/health && exit 0; sleep 3; done; docker compose logs --tail 80; exit 1
-      - run: cd tests && python3 smoke_test.py && python3 learning_test.py && python3 activity_test.py
+      - run: cd tests && python3 smoke_test.py && python3 learning_test.py && python3 activity_test.py && python3 day_test.py
       - if: failure()
         run: docker compose logs --tail 200

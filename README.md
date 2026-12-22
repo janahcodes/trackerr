@@ -20,20 +20,13 @@ You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) and C
 4. Click the Trackerr icon, type your task and press **Start Tracking**.
 
 ## Work outside Chrome (Mac)
-Chrome can't see you in other apps, so on its own Trackerr can't tell working in Notes from being on your phone. The Mac helper fills that gap:
+Chrome can't see other apps, so on its own Trackerr can't tell working in another app from being on your phone. The Mac helper fills that gap, and you never start it yourself:
 
-Double-click `desktop/Start Mac helper.command` (or run `python3 desktop/trackerr_helper.py`). Sign in the first time; the login is kept in your Mac's Keychain. Close the window to stop it.
-
-While a session is on, it reports every 15 seconds **only** the name of the app in front and how long since you last touched the keyboard, mouse or trackpad. No window titles, no screenshots, no typing, and no special Mac permissions.
-
-| What it sees | What Trackerr decides |
-|---|---|
-| A work app such as Notes or VS Code, while you use it | Focused |
-| Messages, Music, WhatsApp and similar apps | Distracted |
-| No input for 3 minutes, or a locked screen | Away |
-| Outside Chrome, helper not running | Unknown: it says so instead of guessing |
-
-When you come back after being away, it asks what you were doing: phone, break, or thinking/reading. Those answers become training labels for the focus model. You choose which apps count as work or distraction in `desktop/my_apps.txt`, made on the first run. It stays on your computer.
+- `./start.sh` sets it up once (Chrome native messaging; undo with `desktop/uninstall.sh`).
+- The moment you leave Chrome during a session, the extension starts it. When you come back, it stops.
+- While it runs it reports **only** the name of the app in front when it changes, and whether you have been away from the keyboard, mouse and trackpad for 3 minutes. No window titles, screenshots or typing, and no special Mac permissions.
+- You decide which apps count as work or distraction in **Preferences**. Nothing is built in; apps on neither list show as unknown.
+- When you come back after being away, it asks what you were doing (phone, break, or thinking/reading). Those answers are training labels for the focus model.
 
 ## How the score works
 | Part | Weight | Looks at |
@@ -50,7 +43,7 @@ Page addresses and titles, search queries, clicks, scrolling, and typing speed a
 ## Tests
 ```bash
 python3 tests/smoke_test.py    # with Trackerr running: plays browser and desktop sessions, checks privacy
-python3 -m pytest desktop/tests
+python3 -m pytest desktop/tests    # the Mac helper
 cd context_builder && pip install -r requirements.txt pytest && pytest
 ```
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { usePrefsStore } from '../store'
+import { usePrefsStore, apiFetch } from '../store'
 import s from './PreferencesPage.module.css'
 
 const WORK_STYLES=[{value:'deep_focus',label:'Deep Focus',desc:'Long uninterrupted sessions'},{value:'collaborative',label:'Collaborative',desc:'Frequent switching & comms'},{value:'mixed',label:'Mixed',desc:'Balance of both'}]
@@ -48,6 +48,28 @@ const ADVANCED_QUESTIONS = [
 function Sec({title,children}){return <div className={s.section}><div className={s.sectionTitle}>{title}</div>{children}</div>}
 function Opt({selected,onClick,color,children}){return <div className={`${s.opt} ${selected?s.optSel:''}`} style={selected&&color?{borderColor:color,background:color+'18'}:{}} onClick={onClick}>{children}</div>}
 
+// Apps outside Chrome (seen by the Mac helper). Each person picks their own; nothing is built in.
+function AppList({title,hint,listKey,otherKey,tone,placeholder,form,setProfile,seen}){
+  const [text,setText]=useState('')
+  const list=form.profileData?.[listKey]||[]
+  const other=form.profileData?.[otherKey]||[]
+  const add=name=>{
+    const n=name.trim()
+    if(!n||list.some(a=>a.toLowerCase()===n.toLowerCase())) return
+    setProfile(listKey,[...list,n])
+    setProfile(otherKey,other.filter(a=>a.toLowerCase()!==n.toLowerCase()))
+  }
+  const offer=seen.filter(a=>![...list,...other].some(x=>x.toLowerCase()===a.toLowerCase()))
+  return(
+    <Sec title={title}>
+      <p className={s.hint}>{hint}</p>
+      <div className={s.tagList}>{list.map((app,i)=><span key={app} className={`${s.tag} ${tone}`}>{app}<button onClick={()=>setProfile(listKey,list.filter((_,j)=>j!==i))}>✕</button></span>)}</div>
+      <div className={s.tagInput}><input className={s.input} placeholder={placeholder} value={text} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){add(text);setText('')}}}/><button className={s.addBtn} onClick={()=>{add(text);setText('')}}>+</button></div>
+      {offer.length>0&&<p className={s.hint} style={{marginTop:8}}>Apps you used recently: {offer.map(a=><button key={a} className={s.tag} style={{cursor:'pointer',marginRight:6}} onClick={()=>add(a)}>+ {a}</button>)}</p>}
+    </Sec>
+  )
+}
+
 export default function PreferencesPage(){
   const {prefs,fetch,update}=usePrefsStore()
   const [form,setForm]=useState(null)
@@ -63,6 +85,8 @@ export default function PreferencesPage(){
   const [newLabelName,setNewLabelName]=useState('')
 
   useEffect(()=>{fetch().then(p=>setForm({...p,profileData:p?.profileData||{}}))},[])
+  const [seenApps,setSeenApps]=useState([])
+  useEffect(()=>{apiFetch('/events/apps').then(a=>setSeenApps(Array.isArray(a)?a:[])).catch(()=>{})},[])
 
   // Load saved custom labels on mount
   useEffect(()=>{
@@ -173,6 +197,8 @@ export default function PreferencesPage(){
             <div className={s.tagList}>{(form.blockedSites||[]).map((site,i)=><span key={i} className={`${s.tag} ${s.tagRed}`}>{site}<button onClick={()=>set('blockedSites',form.blockedSites.filter((_,j)=>j!==i))}>✕</button></span>)}</div>
             <div className={s.tagInput}><input className={s.input} placeholder="reddit.com" value={newB} onChange={e=>setNewB(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&newB.trim()){set('blockedSites',[...(form.blockedSites||[]),newB.trim()]);setNewB('')}}}/><button className={s.addBtn} onClick={()=>{if(newB.trim()){set('blockedSites',[...(form.blockedSites||[]),newB.trim()]);setNewB('')}}}>+</button></div>
           </Sec>
+          <AppList title="WORK APPS (OUTSIDE CHROME)" hint="When you leave Chrome, time in these apps counts as focus. Use the name shown in your Mac's menu bar." listKey="workApps" otherKey="distractionApps" tone={s.tagGreen} placeholder="Notes" form={form} setProfile={setProfile} seen={seenApps}/>
+          <AppList title="DISTRACTING APPS" hint="Time in these apps counts as distraction. Apps on neither list show as unknown." listKey="distractionApps" otherKey="workApps" tone={s.tagRed} placeholder="Messages" form={form} setProfile={setProfile} seen={seenApps}/>
           <Sec title="CUSTOM URL LABELS">
             <p className={s.hint}>Assign a display label to any URL fragment — shown in your live feed and sidepanel instead of the raw URL.</p>
             {Object.keys(customLabels).length>0&&(

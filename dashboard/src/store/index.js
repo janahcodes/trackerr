@@ -49,7 +49,7 @@ export const useAuthStore = create(
       isAuthenticated: false,
 
       login: async (email, password) => {
-  const data = await apiFetch('/user/login', { method: 'POST', body: JSON.stringify({ email, password }) })
+  const data = await apiFetch('/users/login', { method: 'POST', body: JSON.stringify({ email, password }) })
         set({ token: data.token, user: { id: data.userId, username: data.username, email: data.email }, isAuthenticated: true })
         return data
       },

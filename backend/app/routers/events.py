@@ -72,6 +72,21 @@ async def ingest_batch(batch: EventBatch, bg: BackgroundTasks, db: AsyncSession 
         bg.add_task(_trigger_pipeline, sid, current_user.id)
     return {"ok": True, "processed": len(db_events)}
 
+@router.get("/apps")
+async def seen_apps(db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
+    """Apps the Mac helper has reported for you, newest first, so Preferences can offer them."""
+    r = await db.execute(
+        select(Event.data["app"].as_string(), Event.timestamp)
+        .where(Event.user_id == current_user.id, Event.event_type == "DESKTOP_ACTIVITY")
+        .order_by(desc(Event.timestamp)).limit(2000)
+    )
+    seen = []
+    for app, _ in r.all():
+        if app and app not in seen:
+            seen.append(app)
+    return seen[:30]
+
+
 @router.get("")
 @router.get("/")   # redirect_slashes=False is set globally; accept both forms
 async def get_events(session_id: str | None = None, limit: int = 100, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):

@@ -35,8 +35,11 @@ def desktop(seconds_ago, app, idle):
     return e
 
 
-def build(events):
-    return ContextFeatureBuilder().build(events, task="speech recognition essay")["features"]
+MY_APPS = {"profileData": {"workApps": ["Notes"], "distractionApps": ["Messages"]}}
+
+
+def build(events, prefs=MY_APPS):
+    return ContextFeatureBuilder().build(events, task="speech recognition essay", preferences=prefs)["features"]
 
 
 def test_working_in_notes_counts_as_work():
@@ -49,8 +52,26 @@ def test_long_idle_or_locked_screen_is_away():
     assert build([desktop(5, "loginwindow", 0)])["desktop_away"] == 1
 
 
-def test_old_helper_report_is_ignored():
-    assert build([desktop(100, "Notes", 1)])["desktop_active"] == 0
+def test_report_lasts_until_back_in_chrome():
+    # The helper only sends when something changes, so a 10-minute-old report is still true...
+    assert build([desktop(600, "Notes", 1)])["desktop_work_app"] == 1
+    # ...until Chrome is in front again.
+    assert build([desktop(600, "Notes", 1), event(30, "WINDOW_FOCUSED")])["desktop_active"] == 0
+
+
+def test_no_app_is_built_in():
+    f = build([desktop(5, "Notes", 2)], prefs={})
+    assert f["desktop_work_app"] == 0 and f["desktop_distraction_app"] == 0
+
+
+def test_app_names_ignore_case():
+    assert build([desktop(5, "notes", 2)])["desktop_work_app"] == 1
+
+
+def test_away_keeps_counting():
+    e = desktop(120, "Notes", 200)
+    e["data"]["away"] = True
+    assert build([e])["desktop_idle_s"] >= 310
 
 
 def test_without_the_helper_nothing_changes():
@@ -67,12 +88,10 @@ def test_rules_for_apps():
     assert desktop_intent(build([desktop(5, "loginwindow", 0)]))["explanation"] == "Screen is locked"
 
 
-def test_my_own_app_list_wins():
-    e = desktop(5, "Some Study App", 2)
-    e["data"]["category"] = "work"
-    assert build([e])["desktop_work_app"] == 1
-    e["data"]["category"] = "distraction"
-    assert build([e])["desktop_distraction_app"] == 1
+def test_unknown_app_asks_you_to_choose():
+    from pipeline import desktop_intent
+    r = desktop_intent(build([desktop(5, "Some Study App", 2)]))
+    assert r["intent"] == "elsewhere" and "Some Study App" in r["explanation"]
 
 
 def ping(seconds_ago, focused):

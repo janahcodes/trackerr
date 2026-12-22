@@ -311,7 +311,7 @@ def desktop_intent(features: dict) -> dict | None:
         if not features.get("chrome_focused", 1) and features.get("outside_chrome_s", 0) >= 60:
             minutes = max(1, round(features["outside_chrome_s"] / 60))
             return {"intent": "elsewhere",
-                    "explanation": f"Outside Chrome for {minutes} min. Start the Mac helper to see which app",
+                    "explanation": f"Outside Chrome for {minutes} min, app unknown (Mac helper not set up: run ./start.sh)",
                     "confidence": 0.4, "task_alignment": 0.5}
         return None
     if features.get("desktop_in_browser"):
@@ -323,14 +323,16 @@ def desktop_intent(features: dict) -> dict | None:
     if features.get("desktop_away"):
         return {"intent": "away", "explanation": f"No keyboard or mouse for about {minutes} min",
                 "confidence": 0.7, "task_alignment": 0.2}
+    app = features.get("desktop_app_name") or "another app"
     if features.get("desktop_distraction_app"):
-        return {"intent": "browsing", "explanation": "Using a chat, music or media app",
+        return {"intent": "browsing", "explanation": f"Using {app}, one of your distraction apps",
                 "confidence": 0.75, "task_alignment": 0.1}
     if features.get("desktop_work_app"):
-        return {"intent": "working", "explanation": "Active in a work app outside the browser",
+        return {"intent": "working", "explanation": f"Working in {app}, one of your work apps",
                 "confidence": 0.75, "task_alignment": 0.8}
-    return {"intent": "working", "explanation": "Active in another app",
-            "confidence": 0.45, "task_alignment": 0.5}
+    return {"intent": "elsewhere",
+            "explanation": f"Using {app}. Add it to your work or distraction apps in Preferences",
+            "confidence": 0.4, "task_alignment": 0.5}
 
 
 AWAY_AFTER_S = 180

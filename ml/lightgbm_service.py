@@ -199,7 +199,7 @@ MIN_PER_CLASS = 5    # needs examples of both focused and distracted
 # Left out of personal models because they come from hand-made site lists, not from the person.
 NOT_LEARNED = {"productive_domain_ratio", "distraction_domain_ratio", "distraction_sensitivity_multiplier"}
 READABLE = {
-    "domain_learned_rate": "the site you were on", "app_learned_rate": "the app you were in",
+    "domain_learned_rate": "the site you were on", "activity_learned_rate": "what you were doing", "app_learned_rate": "the app you were in",
     "system_idle_s": "time without keyboard or mouse", "desktop_idle_s": "time without keyboard or mouse",
     "tab_switches_per_min": "switching tabs", "typing_rate": "typing", "keystroke_count": "typing",
     "outside_chrome_s": "time outside Chrome", "media_playing": "playing media",
@@ -218,6 +218,7 @@ class UserSample(BaseModel):
     features: dict[str, float]
     domain: str = ""
     app: str = ""
+    activity: str = ""
     label: float          # 1 = distracted, 0 = focused
     starterDistracted: Optional[bool] = None
 
@@ -239,16 +240,17 @@ def _rates(samples: list, key: str) -> dict:
     return {k: (d + 1) / (n + 2) for k, (d, n) in counts.items()}
 
 
-def _row(features: dict, domain: str, app: str, rates: dict, order: list) -> list:
+def _row(features: dict, domain: str, app: str, rates: dict, order: list, activity: str = "") -> list:
     f = dict(features)
     f["domain_learned_rate"] = rates["domain"].get((domain or "").lower(), 0.5)
     f["app_learned_rate"] = rates["app"].get((app or "").lower(), 0.5)
+    f["activity_learned_rate"] = rates["activity"].get((activity or "").lower(), 0.5)
     return [float(f.get(k, 0.0)) for k in order]
 
 
 def _fit(samples: list, order: list):
-    rates = {"domain": _rates(samples, "domain"), "app": _rates(samples, "app")}
-    X = np.array([_row(s.features, s.domain, s.app, rates, order) for s in samples], dtype=np.float32)
+    rates = {"domain": _rates(samples, "domain"), "app": _rates(samples, "app"), "activity": _rates(samples, "activity")}
+    X = np.array([_row(s.features, s.domain, s.app, rates, order, s.activity) for s in samples], dtype=np.float32)
     y = np.array([s.label for s in samples])
     m = lgb.LGBMClassifier(n_estimators=150, learning_rate=0.05, num_leaves=15, min_child_samples=3,
                            class_weight="balanced", random_state=42, verbose=-1)
@@ -284,7 +286,7 @@ def train_user(req: UserTrainRequest):
         json.dump(status, open(meta, "w"))
         return status
 
-    order = sorted({k for s in samples for k in s.features} - NOT_LEARNED) + ["domain_learned_rate", "app_learned_rate"]
+    order = sorted({k for s in samples for k in s.features} - NOT_LEARNED) + ["domain_learned_rate", "app_learned_rate", "activity_learned_rate"]
     y = np.array([int(s.label >= 0.5) for s in samples])
     model_pred, starter_pred, truth = [], [], []
     for train_idx, test_idx in StratifiedKFold(n_splits=4, shuffle=True, random_state=42).split(np.zeros(len(y)), y):
@@ -292,7 +294,7 @@ def train_user(req: UserTrainRequest):
         m, rates = _fit(train, order)  # site and app rates come from the training part only
         for i in test_idx:
             s = samples[i]
-            p = m.predict_proba(np.array([_row(s.features, s.domain, s.app, rates, order)], dtype=np.float32))[0][1]
+            p = m.predict_proba(np.array([_row(s.features, s.domain, s.app, rates, order, s.activity)], dtype=np.float32))[0][1]
             model_pred.append(int(p > 0.5))
             starter_pred.append(int(bool(s.starterDistracted)))
             truth.append(y[i])
@@ -330,6 +332,7 @@ class PersonalPredictRequest(BaseModel):
     features: dict[str, float]
     domain: str = ""
     app: str = ""
+    activity: str = ""
 
 
 @app.post("/predict_user")
@@ -339,7 +342,7 @@ def predict_user(req: PersonalPredictRequest):
     if bundle is None:
         return {"distraction_probability": _heuristic(req.features), "source": "starter", "reasons": []}
     order = bundle["order"]
-    x = np.array([_row(req.features, req.domain, req.app, bundle["rates"], order)], dtype=np.float32)
+    x = np.array([_row(req.features, req.domain, req.app, {"activity": {}, **bundle["rates"]}, order, req.activity)], dtype=np.float32)
     prob = float(bundle["model"].predict_proba(x)[0][1])
     contrib = bundle["model"].booster_.predict(x, pred_contrib=True)[0][:-1]  # what pushed this score up or down
     sign = 1 if prob > 0.5 else -1

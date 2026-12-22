@@ -49,3 +49,4 @@
 .textarea { width:100%; background:var(--bg3); border:1px solid var(--border); border-radius:var(--radius); color:var(--text); font-family:var(--font); font-size:13px; padding:10px 14px; outline:none; resize:vertical; line-height:1.6; transition:border-color .2s; }
 .textarea::placeholder { color:var(--text4); }
 .textarea:focus { border-color:var(--accent); }
+.linkBtn { background:none; border:none; padding:0; color:var(--accent); font-size:inherit; cursor:pointer; text-decoration:underline; }

@@ -1,0 +1,61 @@
+"""Activity timeline: one line per change of activity, using the real small text model."""
+import activity
+
+T0 = 1_700_000_000_000
+S = 1000
+
+
+def ev(t, kind, **data):
+    return {"event_type": kind, "timestamp": T0 + t * S, "data": data, "url": data.get("url"),
+            "page_title": data.get("title")}
+
+
+def docs(t, n=1):
+    return ev(t, "URL_CHANGED", url=f"https://docs.google.com/document/d/{n}", title="Speech recognition essay - Google Docs")
+
+
+def test_writing_in_docs_and_word_is_one_activity():
+    events = [docs(0), ev(5, "TYPING_STOPPED"), ev(60, "WINDOW_BLURRED"), ev(61, "DESKTOP_ACTIVITY", app="Microsoft Word", away=False),
+              ev(120, "WINDOW_FOCUSED"), ev(125, "TYPING_STOPPED")]
+    t = activity.timeline(events, {}, T0 + 130 * S)
+    assert [x["activity"] for x in t] == ["Writing"], t
+
+
+def test_shopping_is_named_by_activity_not_site():
+    events = [docs(0), ev(10, "TYPING_STOPPED"),
+              ev(100, "URL_CHANGED", url="https://www.amazon.com/dp/B0", title="Noise cancelling headphones: Amazon.com: Electronics")]
+    t = activity.timeline(events, {}, T0 + 200 * S)
+    assert [x["activity"] for x in t] == ["Writing", "Shopping"], t
+
+
+def test_back_and_forth_for_the_same_task_is_one_line():
+    events = [docs(0), ev(30, "URL_CHANGED", url="https://scholar.google.com/x", title="Deep speech recognition - Google Scholar"),
+              ev(35, "URL_CHANGED", url="https://docs.google.com/document/d/1", title="Speech recognition essay - Google Docs"),
+              ev(40, "TYPING_STOPPED")]
+    t = activity.timeline(events, {}, T0 + 100 * S)
+    assert [x["activity"] for x in t] == ["Writing"], t
+
+
+def test_open_doc_without_typing_shows_a_pause():
+    t = activity.timeline([docs(0), ev(10, "TYPING_STOPPED")], {}, T0 + 10 * S + 7 * 60 * S)
+    assert t[-1]["activity"] == "Writing" and t[-1]["pausedMinutes"] == 7, t
+
+
+def test_your_correction_wins():
+    page = ev(0, "URL_CHANGED", url="https://www.youtube.com/watch?v=1", title="Lecture 4: HMMs for speech - YouTube")
+    prefs = {"profileData": {"activityExamples": [{"text": "Lecture 4: HMMs for speech - YouTube · youtube.com", "activity": "Studying"}]}}
+    assert activity.timeline([page], prefs, T0 + 60 * S)[0]["activity"] == "Studying"
+
+
+def test_your_own_activity_list_is_used():
+    prefs = {"profileData": {"activities": [{"name": "Essay", "description": "writing my essay"}, {"name": "Break", "description": "anything else"}]}}
+    assert activity.timeline([docs(0)], prefs, T0 + 60 * S)[0]["activity"] == "Essay"
+
+
+def test_times_sent_as_text_by_the_api():
+    from datetime import datetime, timezone
+    iso = lambda t: datetime.fromtimestamp((T0 + t * S) / 1000, timezone.utc).replace(tzinfo=None).isoformat()
+    events = [{**docs(0), "timestamp": iso(0)}, {**ev(10, "TYPING_STOPPED"), "timestamp": iso(10)}]
+    t = activity.timeline(events, {}, T0 + 10 * S + 3 * 60 * S)
+    assert t[-1]["activity"] == "Writing" and t[-1]["pausedMinutes"] == 3, t
+    assert activity.current_activity(events, {}, T0 + 60 * S) == "Writing"

@@ -36,8 +36,10 @@ services:
       BACKEND_URL: http://backend:8000
       LGBM_URL: http://lgbm:8003
       EMBEDDING_URL: http://embeddings:8002
+      MODEL_CACHE: /root/.cache/fastembed
       LLM_URL: ${LLM_URL:-http://localhost:8080/v1}
       INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+    volumes: [text_model:/root/.cache/fastembed]   # the small activity model, downloaded once
 
   lgbm:
     build: { context: ./ml, dockerfile: Dockerfile.lgbm }
@@ -68,4 +70,5 @@ volumes:
   db_data:
   ml_models:
   hf_cache:
+  text_model:
   dashboard_modules:

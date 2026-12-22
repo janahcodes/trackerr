@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.database import engine, Base, AsyncSessionLocal
 from app.models import Session
-from app.routers import events, sessions, users, analytics, calendar, preferences, training
+from app.routers import events, sessions, users, analytics, calendar, preferences, training, activity
 from app.core.websocket_manager import ws_manager
 from app.core.auth import verify_token
 
@@ -55,6 +55,7 @@ app.include_router(analytics.router,   prefix="/api/analytics",   tags=["analyti
 app.include_router(calendar.router,    prefix="/api/calendar",    tags=["calendar"])
 app.include_router(preferences.router, prefix="/api/preferences", tags=["preferences"])
 app.include_router(training.router,    prefix="/api/training",    tags=["training"])
+app.include_router(activity.router,    prefix="/api/activity",    tags=["activity"])
 
 @app.websocket("/ws/session/{session_id}")
 async def websocket_endpoint(websocket: WebSocket, session_id: str, token: str | None = None):

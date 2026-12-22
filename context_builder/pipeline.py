@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from features import ContextFeatureBuilder
+from activity import current_activity
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +67,10 @@ async def run_pipeline(session_id: str, user_id: str, latest_data: dict) -> dict
         context = feature_builder.build(events, task=task, task_description=task_desc, preferences=preferences)
         features = context["features"]
         text = context["text"]
+        # Which part of the task you are on (Writing, Shopping...), so your model can learn
+        # things like "writing without typing for a while" from your labels.
+        activity = current_activity(events, preferences, int(datetime.now(timezone.utc).timestamp() * 1000))
+        context.setdefault("metadata", {})["activity"] = activity
 
         # ── Step 3: Parallel model execution ────────────────────────────────
         lgbm_result, embed_result, llm_result = await asyncio.gather(
@@ -128,6 +133,7 @@ async def run_pipeline(session_id: str, user_id: str, latest_data: dict) -> dict
                 "features": numeric_features(features),
                 "domain": context.get("metadata", {}).get("currentDomain", ""),
                 "app": features.get("desktop_app_name", ""),
+                "activity": activity,
                 "starterDistracted": starter_distracted,
                 "model": model_out["source"],
             }
@@ -160,7 +166,8 @@ async def run_lightgbm(features: dict, user_id: str = "", metadata: dict | None 
         async with httpx.AsyncClient(timeout=5.0) as client:
             resp = await client.post(f"{LGB_URL}/predict_user", json={"userId": user_id, "features": numeric_features(features),
                                          "domain": (metadata or {}).get("currentDomain", ""),
-                                         "app": features.get("desktop_app_name", "")})
+                                         "app": features.get("desktop_app_name", ""),
+                                         "activity": (metadata or {}).get("activity", "")})
             resp.raise_for_status()
             return resp.json()
     except Exception as e:
@@ -489,12 +496,12 @@ def _normalize_event(e: dict) -> dict:
         "session_id": e.get("sessionId") or e.get("session_id"),
     }
 
-async def fetch_recent_events(session_id: str) -> list[dict]:
+async def fetch_recent_events(session_id: str, limit: int = 200) -> list[dict]:
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
             resp = await client.get(
                 f"{BACKEND_DB_URL}/api/events/",
-                params={"session_id": session_id, "limit": 200},
+                params={"session_id": session_id, "limit": limit},
                 headers={"Authorization": f"Bearer {INTERNAL_TOKEN}"}
             )
             if resp.status_code == 200:

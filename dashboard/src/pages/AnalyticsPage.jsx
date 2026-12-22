@@ -44,8 +44,55 @@ function fmtSeconds(s) {
   return h > 0 ? `${h}h ${m}m` : `${m}m`
 }
 
+function Change({ value, unit = '', better = 'up', hadLastWeek = true }) {
+  if (!hadLastWeek) return <span className={styles.changeFlat}>no data last week</span>
+  if (value == null || value === 0) return <span className={styles.changeFlat}>same as last week</span>
+  const good = better === 'up' ? value > 0 : value < 0
+  return <span className={good ? styles.changeGood : styles.changeBad}>{value > 0 ? '+' : ''}{value}{unit} vs last week</span>
+}
+
+function WeekCompare({ weekly }) {
+  const w = weekly?.thisWeek, c = weekly?.change || {}, l = weekly?.lastWeek || {}
+  const had = (k) => l[k] != null && (k !== 'avgFocus' && k !== 'distractedShare' ? l.sessions > 0 : true)
+  const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`)
+  return (
+    <div className={styles.chartCard}>
+      <div className={styles.chartLabel}>THIS WEEK (LAST 7 DAYS)</div>
+      {!w ? <p className={styles.noData}>No data yet</p> : (
+        <div className={styles.weekGrid}>
+          <div><span className={styles.weekVal}>{pct(w.avgFocus)}</span><span className={styles.weekName}>average focus</span>
+            <Change value={c.avgFocus == null ? null : Math.round(c.avgFocus * 100)} unit=" pts" hadLastWeek={had('avgFocus')} /></div>
+          <div><span className={styles.weekVal}>{fmtSeconds(Math.round(w.minutes) * 60)}</span><span className={styles.weekName}>in sessions</span>
+            <Change value={c.minutes == null ? null : Math.round(w.minutes) - Math.round(l.minutes || 0)} unit=" min" hadLastWeek={had('minutes')} /></div>
+          <div><span className={styles.weekVal}>{w.sessions}</span><span className={styles.weekName}>sessions</span>
+            <Change value={c.sessions} hadLastWeek={had('sessions')} /></div>
+          <div><span className={styles.weekVal}>{pct(w.distractedShare)}</span><span className={styles.weekName}>of the time distracted</span>
+            <Change value={c.distractedShare == null ? null : Math.round(c.distractedShare * 100)} unit=" pts" better="down" hadLastWeek={had('distractedShare')} /></div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function PullsAway({ kinds, period }) {
+  const list = kinds?.kinds || []
+  return (
+    <div className={styles.chartCard}>
+      <div className={styles.chartLabel}>WHAT PULLS YOU AWAY (LAST {period} DAYS)</div>
+      {!list.length ? <p className={styles.noData}>No distractions found yet</p> : list.map((k) => (
+        <div key={k.kind} className={styles.kindRow}>
+          <span className={styles.kindName}>{k.kind}</span>
+          <span className={styles.kindTrack}><span className={styles.kindBar} style={{ width: `${Math.round(k.share * 100)}%` }} /></span>
+          <span className={styles.kindPct}>{Math.round(k.share * 100)}%</span>
+        </div>
+      ))}
+      {list.length > 0 && <p className={styles.kindNote}>Share of the times you were scored as distracted, by what you were doing.</p>}
+    </div>
+  )
+}
+
 export default function AnalyticsPage() {
-  const { overview, topSites, dailyTrend, distractionPatterns, isLoading, fetchAll } = useAnalyticsStore()
+  const { overview, topSites, dailyTrend, distractionPatterns, kinds, weekly, isLoading, fetchAll } = useAnalyticsStore()
   const [period, setPeriod] = useState(7)
 
   useEffect(() => {
@@ -95,6 +142,11 @@ export default function AnalyticsPage() {
       {isLoading && <div className={styles.loading}>Loading analytics...</div>}
 
       <DayByActivity />
+
+      <div className={styles.chartsGrid}>
+        <WeekCompare weekly={weekly} />
+        <PullsAway kinds={kinds} period={period} />
+      </div>
 
       {/* Overview stats */}
       <div className={styles.statsGrid}>
@@ -172,7 +224,6 @@ export default function AnalyticsPage() {
               topSites.map((site, i) => {
                 const maxCount = topSites[0]?.eventCount || 1
                 const pct = Math.round((site.eventCount / maxCount) * 100)
-                const isDistraction = ['youtube.com', 'twitter.com', 'reddit.com', 'instagram.com', 'tiktok.com', 'facebook.com', 'x.com'].some(d => site.domain?.includes(d))
                 return (
                   <div key={i} className={styles.siteRow}>
                     <div className={styles.siteInfo}>
@@ -182,7 +233,7 @@ export default function AnalyticsPage() {
                     <div className={styles.siteBar}>
                       <div
                         className={styles.siteBarFill}
-                        style={{ width: `${pct}%`, background: isDistraction ? '#ff336688' : '#00e5ff66' }}
+                        style={{ width: `${pct}%`, background: '#00e5ff66' }}
                       />
                     </div>
                     <span className={styles.siteCount}>{site.eventCount}</span>

@@ -133,3 +133,13 @@ def test_reading_in_chrome_still_works():
     events = [chrome(100, "WINDOW_FOCUSED"), event(90, "URL_CHANGED")] + [ping(s, True) for s in range(5, 90, 5)]
     f = build(events)
     assert f["chrome_focused"] == 1 and desktop_intent(f) is None
+
+
+def test_task_match_alignment_is_not_fooled_by_the_task_in_the_text():
+    import asyncio, pipeline, task_match
+    off = {"task_match_mean": task_match.CUT - 0.15, "on_task_page_ratio": 0.0, "off_task_page_ratio": 1.0}
+    on = {"task_match_mean": task_match.CUT + 0.15, "on_task_page_ratio": 1.0, "off_task_page_ratio": 0.0}
+    text = "Task: speech recognition essay | Pages: r/funny - hot posts"
+    assert asyncio.run(pipeline.run_embedding_similarity(text, "speech recognition essay", off)) < 0.1
+    assert asyncio.run(pipeline.run_embedding_similarity(text, "speech recognition essay", on)) > 0.9
+    assert asyncio.run(pipeline.run_embedding_similarity(text, "essay", {"task_match_mean": 0.5})) == 0.5

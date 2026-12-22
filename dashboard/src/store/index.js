@@ -182,21 +182,25 @@ export const useAnalyticsStore = create((set) => ({
   topSites: [],
   dailyTrend: [],
   distractionPatterns: null,
+  kinds: null,
+  weekly: null,
   isLoading: false,
 
   fetchAll: async (days = 7) => {
     set({ isLoading: true })
-    const [a, b, c, d] = await Promise.allSettled([
+    const tz = new Date().getTimezoneOffset()   // so days and hours are local, not UTC
+    const [a, b, c, d, e, f] = await Promise.allSettled([
       apiFetch(`/analytics/overview?days=${days}`),
       apiFetch(`/analytics/top-sites?days=${days}&limit=10`),
-      apiFetch(`/analytics/daily-trend?days=${days}`),
-      apiFetch(`/analytics/distraction-patterns?days=${days}`),
+      apiFetch(`/analytics/daily-trend?days=${days}&offset_min=${tz}`),
+      apiFetch(`/analytics/distraction-patterns?days=${days}&offset_min=${tz}`),
+      apiFetch(`/analytics/distraction-kinds?days=${days}`),
+      apiFetch(`/analytics/weekly`),
     ])
+    const ok = (r, fallback) => (r.status === 'fulfilled' ? r.value : fallback)
     set({
-      overview: a.status === 'fulfilled' ? a.value : null,
-      topSites: b.status === 'fulfilled' ? b.value : [],
-      dailyTrend: c.status === 'fulfilled' ? c.value : [],
-      distractionPatterns: d.status === 'fulfilled' ? d.value : null,
+      overview: ok(a, null), topSites: ok(b, []), dailyTrend: ok(c, []),
+      distractionPatterns: ok(d, null), kinds: ok(e, null), weekly: ok(f, null),
       isLoading: false,
     })
   },

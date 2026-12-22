@@ -1,17 +1,19 @@
 """Checks that Trackerr learns a person's own habits (Trackerr running: ./start.sh).
 
-A made-up person studies from YouTube lectures (the starter rules call that distracted) and
-drifts on GitHub trending pages (the starter rules call that productive). After 40 labels,
-their own model should take over, beat the starter rules, and get both cases right.
+A made-up person thinks best with a lo-fi music stream open (the starter rules see a page
+unrelated to the task and call that distracted), and procrastinates in a Reddit thread about
+their very topic (the page matches the task, so the starter rules call that focused). Only the
+person's own labels can teach this. After 40 labels, their own model should take over, beat
+the starter rules, and get both cases right.
 """
 import time
 
 from smoke_test import call, new_user
 
-lecture = {"url": "https://www.youtube.com/watch?v=lecture", "title": "Speech recognition lecture 4"}
-trending = {"url": "https://github.com/trending", "title": "Trending repositories"}
-WATCH = [("URL_CHANGED", lecture), ("MEDIA_PLAY", lecture)] + [("SCROLL_EVENT", {**lecture, "scrollPercent": 40})] * 4
-DRIFT = [("URL_CHANGED", trending), ("TAB_SWITCHED", trending), ("SCROLL_EVENT", {**trending, "scrollPercent": 70})] * 2
+music = {"url": "https://www.youtube.com/watch?v=lofi", "title": "lofi hip hop radio - beats to relax/study to - YouTube"}
+thread = {"url": "https://www.reddit.com/r/speechrecognition/comments/1", "title": "Speech recognition essay ideas? : r/speechrecognition"}
+WATCH = [("URL_CHANGED", music), ("MEDIA_PLAY", music)] + [("SCROLL_EVENT", {**music, "scrollPercent": 5})] * 4
+DRIFT = [("URL_CHANGED", thread), ("TAB_SWITCHED", thread), ("SCROLL_EVENT", {**thread, "scrollPercent": 70})] * 2
 
 
 def session(token, steps):
@@ -23,6 +25,8 @@ def session(token, steps):
         time.sleep(1)
         _, f = call("GET", f"/api/sessions/{sid}/focus", token)
         if f and f["focusScore"] is not None:
+            # One moment on its own: the score before smoothing over the last minute.
+            f["focusScore"], f["isDistracted"] = f["rawFocusScore"], f["rawIsDistracted"]
             return sid, f
     raise AssertionError("no score")
 
@@ -30,7 +34,7 @@ def session(token, steps):
 token = new_user()
 before_watch = session(token, WATCH)[1]
 before_drift = session(token, DRIFT)[1]
-print(f"starter: lecture distracted={before_watch['isDistracted']}, trending distracted={before_drift['isDistracted']}")
+print(f"starter: music distracted={before_watch['isDistracted']}, thread distracted={before_drift['isDistracted']}")
 
 for i in range(40):
     drifting = i % 2 == 1
@@ -43,15 +47,15 @@ _, st = call("GET", "/api/training/status", token)
 print("status:", {k: st.get(k) for k in ("labels", "active", "modelAccuracy", "starterAccuracy", "reason", "topFeatures")})
 after_watch = session(token, WATCH)[1]
 after_drift = session(token, DRIFT)[1]
-print(f"after: lecture {after_watch['focusScore']:.2f} ({after_watch['explanation']}), "
-      f"trending {after_drift['focusScore']:.2f} ({after_drift['explanation']})")
+print(f"after: music {after_watch['focusScore']:.2f} ({after_watch['explanation']}), "
+      f"thread {after_drift['focusScore']:.2f} ({after_drift['explanation']})")
 
 checks = {
     "starter rules get this person wrong": before_watch["isDistracted"] or not before_drift["isDistracted"],
     "40 labels saved": st.get("labels") == 40,
     "own model beats the starter rules": st.get("active") and st["modelAccuracy"] > st["starterAccuracy"],
-    "lecture now counts as focus": not after_watch["isDistracted"] and after_watch["model"] == "personal",
-    "trending now counts as distraction": after_drift["isDistracted"] and after_drift["model"] == "personal",
+    "music stream now counts as focus": not after_watch["isDistracted"] and after_watch["model"] == "personal",
+    "topic thread now counts as distraction": after_drift["isDistracted"] and after_drift["model"] == "personal",
 }
 for name, ok in checks.items():
     print("PASS" if ok else "FAIL", name)

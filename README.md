@@ -29,20 +29,22 @@ Chrome can't see other apps, so on its own Trackerr can't tell working in anothe
 - When you come back after being away, it asks what you were doing (phone, break, or thinking/reading). Those answers are training labels for the focus model.
 
 ## How the score works
-| Part | Weight | Looks at |
-|---|---|---|
-| Behaviour model | 50% | Tab switching, typing, idle time, kinds of sites |
-| Task match | 25% | Whether pages and searches fit your task |
-| Intent | 25% | Working, browsing or on a break |
+Trackerr learns what focus looks like **for you**.
 
-No trained model is included yet, so the behaviour model uses hand-written rules. Task match uses keywords unless you start the optional text model with `docker compose --profile full up -d` (about 4 GB of memory). Intent uses rules unless `LLM_URL` points to a language model server.
+1. **Label it.** On the dashboard, tap *Focused* or *Distracted* whenever you like. After time away from the Mac, your answer (phone, or thinking/reading) is a label too.
+2. **Your own model.** Every label retrains a LightGBM model that is yours alone. It learns which sites and apps distract *you* from your labels instead of from fixed lists.
+3. **A fair test.** Your model takes over only when it beats the starter rules on labels it was not trained on (4-fold cross-validation, balanced accuracy). The dashboard shows both scores.
+4. **Until then: starter rules.** With fewer than 30 labels, or while the starter rules are still more accurate, hand-written rules decide (behaviour signals, task match and intent).
+
+When your model decides, it also says which signals mattered most for that score.
 
 ## What it records
 Page addresses and titles, search queries, clicks, scrolling, and typing speed and counts. It does not record what you type into pages. Everything stays in the database on your computer. Avoid private browsing such as banking during a session: page titles can reveal a lot.
 
 ## Tests
 ```bash
-python3 tests/smoke_test.py    # with Trackerr running: plays browser and desktop sessions, checks privacy
+cd tests && python3 smoke_test.py      # with Trackerr running: browser and desktop sessions, privacy
+python3 learning_test.py               # labels 40 sessions and checks that your own model takes over
 python3 -m pytest desktop/tests    # the Mac helper
 cd context_builder && pip install -r requirements.txt pytest && pytest
 ```

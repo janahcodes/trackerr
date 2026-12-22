@@ -8,7 +8,8 @@ from urllib.parse import urlparse
 import httpx, logging
 
 from app.database import get_db
-from app.models import Event, Session
+from app.models import Event, Session, FocusState
+from app.routers.training import label_from_focus_state, retrain
 from app.core.auth import get_current_user
 from app.core.config import settings
 from app.core.websocket_manager import ws_manager
@@ -57,6 +58,7 @@ async def ingest_batch(batch: EventBatch, bg: BackgroundTasks, db: AsyncSession 
         db_events.append(ev)
         if sid: session_ids.add(sid)
     db.add_all(db_events)
+    away_answers = [ev for ev in db_events if ev.event_type == "AWAY_LABELED" and ev.session_id]
     # Update event counts
     for sid in session_ids:
         count = sum(1 for e in db_events if e.session_id == sid)
@@ -64,6 +66,25 @@ async def ingest_batch(batch: EventBatch, bg: BackgroundTasks, db: AsyncSession 
         s = r.scalar_one_or_none()
         if s: s.total_events = (s.total_events or 0) + count
     await db.flush()
+    # Your answer after time away labels the score Trackerr gave while you were away.
+    # A break is neither focus nor distraction, so it is not used for training.
+    answer_labels = {"On my phone": True, "Thinking or reading": False}
+    labelled = False
+    for ev in away_answers:
+        distracted = answer_labels.get((ev.data or {}).get("label"))
+        if distracted is None:
+            continue
+        r = await db.execute(select(FocusState).where(FocusState.session_id == ev.session_id,
+                                                      FocusState.timestamp <= ev.timestamp)
+                             .order_by(desc(FocusState.timestamp)).limit(1))
+        fs = r.scalar_one_or_none()
+        label = label_from_focus_state(fs, distracted, "away") if fs else None
+        if label:
+            db.add(label)
+            labelled = True
+    if labelled:
+        await db.flush()
+        bg.add_task(retrain, current_user.id)
     # Broadcast and trigger pipeline
     for raw in batch.events:
         if raw.sessionId:

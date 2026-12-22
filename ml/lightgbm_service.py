@@ -190,6 +190,172 @@ def train(req: TrainRequest):
     }
 
 
+# ── PERSONAL MODELS: learned from each person's own labels ───────────────────
+# Labels come from "right / wrong" feedback on scores and from answers after time away.
+# A person's model is used only after it beats the starter rules on labels it did not train on.
+USER_DIR = "models/users"
+MIN_LABELS = 30      # fewer than this is too little to learn from or to test fairly
+MIN_PER_CLASS = 5    # needs examples of both focused and distracted
+# Left out of personal models because they come from hand-made site lists, not from the person.
+NOT_LEARNED = {"productive_domain_ratio", "distraction_domain_ratio", "distraction_sensitivity_multiplier"}
+READABLE = {
+    "domain_learned_rate": "the site you were on", "app_learned_rate": "the app you were in",
+    "system_idle_s": "time without keyboard or mouse", "desktop_idle_s": "time without keyboard or mouse",
+    "tab_switches_per_min": "switching tabs", "typing_rate": "typing", "keystroke_count": "typing",
+    "outside_chrome_s": "time outside Chrome", "media_playing": "playing media",
+    "task_continuity_score": "how well pages match your task", "engagement_score": "scrolling and clicking",
+    "desktop_work_app": "one of your work apps", "desktop_distraction_app": "one of your distraction apps",
+    "hour_of_day": "the time of day", "unique_domains": "how many sites you visited",
+    "decayed_activity_score": "how active you were just now", "time_since_first_event_s": "how long you had been going",
+    "avg_event_gap_s": "pauses between actions", "max_event_gap_s": "pauses between actions",
+    "chrome_focused": "whether Chrome was in front", "url_changes_per_min": "changing pages",
+    "clicks_per_min": "clicking", "scroll_depth_max": "scrolling", "searches_per_min": "searching",
+    "time_since_last_event_s": "time since your last action", "window_event_density": "how busy you were",
+}
+
+
+class UserSample(BaseModel):
+    features: dict[str, float]
+    domain: str = ""
+    app: str = ""
+    label: float          # 1 = distracted, 0 = focused
+    starterDistracted: Optional[bool] = None
+
+
+class UserTrainRequest(BaseModel):
+    userId: str
+    samples: list[UserSample]
+
+
+def _rates(samples: list, key: str) -> dict:
+    """How often each site or app was labelled distracting, smoothed toward 0.5."""
+    counts: dict[str, list] = {}
+    for s in samples:
+        name = (getattr(s, key) or "").lower()
+        if name:
+            c = counts.setdefault(name, [0, 0])
+            c[0] += s.label
+            c[1] += 1
+    return {k: (d + 1) / (n + 2) for k, (d, n) in counts.items()}
+
+
+def _row(features: dict, domain: str, app: str, rates: dict, order: list) -> list:
+    f = dict(features)
+    f["domain_learned_rate"] = rates["domain"].get((domain or "").lower(), 0.5)
+    f["app_learned_rate"] = rates["app"].get((app or "").lower(), 0.5)
+    return [float(f.get(k, 0.0)) for k in order]
+
+
+def _fit(samples: list, order: list):
+    rates = {"domain": _rates(samples, "domain"), "app": _rates(samples, "app")}
+    X = np.array([_row(s.features, s.domain, s.app, rates, order) for s in samples], dtype=np.float32)
+    y = np.array([s.label for s in samples])
+    m = lgb.LGBMClassifier(n_estimators=150, learning_rate=0.05, num_leaves=15, min_child_samples=3,
+                           class_weight="balanced", random_state=42, verbose=-1)
+    m.fit(X, y)
+    return m, rates
+
+
+def _paths(user_id: str):
+    safe = "".join(ch for ch in user_id if ch.isalnum() or ch == "-")
+    return f"{USER_DIR}/{safe}.pkl", f"{USER_DIR}/{safe}.json"
+
+
+def _balanced_accuracy(truth, pred) -> float:
+    from sklearn.metrics import balanced_accuracy_score
+    return float(balanced_accuracy_score(truth, pred))
+
+
+@app.post("/train_user")
+def train_user(req: UserTrainRequest):
+    """Train one person's model and test it fairly against the starter rules (4-fold cross-validation)."""
+    import pickle
+    from sklearn.model_selection import StratifiedKFold
+
+    samples = req.samples
+    distracted = sum(1 for s in samples if s.label >= 0.5)
+    focused = len(samples) - distracted
+    status = {"labels": len(samples), "distracted": distracted, "focused": focused,
+              "needed": MIN_LABELS, "active": False, "trainedAt": datetime.now().isoformat()}
+    pkl, meta = _paths(req.userId)
+    os.makedirs(USER_DIR, exist_ok=True)
+    if not LGB_AVAILABLE or len(samples) < MIN_LABELS or min(distracted, focused) < MIN_PER_CLASS:
+        status["reason"] = "collecting labels"
+        json.dump(status, open(meta, "w"))
+        return status
+
+    order = sorted({k for s in samples for k in s.features} - NOT_LEARNED) + ["domain_learned_rate", "app_learned_rate"]
+    y = np.array([int(s.label >= 0.5) for s in samples])
+    model_pred, starter_pred, truth = [], [], []
+    for train_idx, test_idx in StratifiedKFold(n_splits=4, shuffle=True, random_state=42).split(np.zeros(len(y)), y):
+        train = [samples[i] for i in train_idx]
+        m, rates = _fit(train, order)  # site and app rates come from the training part only
+        for i in test_idx:
+            s = samples[i]
+            p = m.predict_proba(np.array([_row(s.features, s.domain, s.app, rates, order)], dtype=np.float32))[0][1]
+            model_pred.append(int(p > 0.5))
+            starter_pred.append(int(bool(s.starterDistracted)))
+            truth.append(y[i])
+    status["modelAccuracy"] = round(_balanced_accuracy(truth, model_pred), 3)
+    status["starterAccuracy"] = round(_balanced_accuracy(truth, starter_pred), 3)
+    status["active"] = status["modelAccuracy"] > status["starterAccuracy"]
+    status["reason"] = "your model is better" if status["active"] else "starter rules are still better"
+
+    m, rates = _fit(samples, order)
+    pickle.dump({"model": m, "rates": rates, "order": order}, open(pkl, "wb"))
+    status["topFeatures"] = [READABLE.get(k, k) for k, _ in
+                             sorted(zip(order, m.feature_importances_.tolist()), key=lambda x: -x[1])[:5]]
+    json.dump(status, open(meta, "w"))
+    _personal.pop(req.userId, None)
+    return status
+
+
+_personal: dict = {}
+
+
+def _load_personal(user_id: str):
+    if user_id in _personal:
+        return _personal[user_id]
+    pkl, meta = _paths(user_id)
+    found = None
+    if os.path.exists(pkl) and os.path.exists(meta) and json.load(open(meta)).get("active"):
+        import pickle
+        found = pickle.load(open(pkl, "rb"))
+    _personal[user_id] = found
+    return found
+
+
+class PersonalPredictRequest(BaseModel):
+    userId: str
+    features: dict[str, float]
+    domain: str = ""
+    app: str = ""
+
+
+@app.post("/predict_user")
+def predict_user(req: PersonalPredictRequest):
+    """The person's own model if it is active, otherwise the starter rules."""
+    bundle = _load_personal(req.userId)
+    if bundle is None:
+        return {"distraction_probability": _heuristic(req.features), "source": "starter", "reasons": []}
+    order = bundle["order"]
+    x = np.array([_row(req.features, req.domain, req.app, bundle["rates"], order)], dtype=np.float32)
+    prob = float(bundle["model"].predict_proba(x)[0][1])
+    contrib = bundle["model"].booster_.predict(x, pred_contrib=True)[0][:-1]  # what pushed this score up or down
+    sign = 1 if prob > 0.5 else -1
+    top = [order[i] for i in np.argsort(-sign * contrib)[:2] if sign * contrib[i] > 0]
+    return {"distraction_probability": prob, "source": "personal",
+            "reasons": list(dict.fromkeys(READABLE.get(k, k.replace("_", " ")) for k in top))}
+
+
+@app.get("/status/{user_id}")
+def status(user_id: str):
+    _, meta = _paths(user_id)
+    if not os.path.exists(meta):
+        return {"labels": 0, "needed": MIN_LABELS, "active": False, "reason": "collecting labels"}
+    return json.load(open(meta))
+
+
 # ── GET /model-info ───────────────────────────────────────────────────────────
 @app.get("/model-info")
 def model_info():

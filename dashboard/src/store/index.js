@@ -158,6 +158,7 @@ export const useSessionStore = create((set, get) => ({
     const DISPLAY_EVENTS = new Set([
       'TAB_CREATED', 'TAB_CLOSED', 'TAB_SWITCHED', 'URL_CHANGED',
       'TYPING_STOPPED', 'WINDOW_BLURRED', 'WINDOW_FOCUSED', 'EXTENDED_INACTIVITY',
+      'DESKTOP_ACTIVITY', 'AWAY_LABELED',
     ])
     if (!event || !DISPLAY_EVENTS.has(event.eventType)) return
     set(state => {

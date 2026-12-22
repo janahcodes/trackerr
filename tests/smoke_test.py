@@ -57,75 +57,80 @@ working = [("URL_CHANGED", paper)] + [
 drifting = [("URL_CHANGED", video), ("TAB_SWITCHED", video), ("MEDIA_PLAY", video)] * 5
 task = "speech recognition essay"
 
-def app(name, idle=2):
-    return ("DESKTOP_ACTIVITY", {"app": name, "idleSeconds": idle, "away": idle >= 180})
+def main():
+    def app(name, idle=2):
+        return ("DESKTOP_ACTIVITY", {"app": name, "idleSeconds": idle, "away": idle >= 180})
 
 
-in_notes = [("URL_CHANGED", paper), ("WINDOW_BLURRED", {})] + [app("Notes")] * 6
-away = [app("Notes")] * 3 + [app("Notes", 240)] * 3
-texting = [app("Messages")] * 6
+    in_notes = [("URL_CHANGED", paper), ("WINDOW_BLURRED", {})] + [app("Notes")] * 6
+    away = [app("Notes")] * 3 + [app("Notes", 240)] * 3
+    texting = [app("Messages")] * 6
 
 
-def jana_session(token):
-    """What Jana's real session looked like: Chrome left 6 minutes ago, then only pings."""
-    _, session = call("POST", "/api/sessions/start", token, {"task": task})
-    sid, now = session["sessionId"], int(time.time() * 1000)
-    events = [{"eventType": "WINDOW_BLURRED", "sessionId": sid, "timestamp": now - 400_000, "data": {}}]
-    events += [{"eventType": "HEARTBEAT", "sessionId": sid, "timestamp": now - ms,
-                "data": {"activeUrl": "http://localhost:3000/", "windowFocused": False}}
-               for ms in range(395_000, 0, -5_000)]
-    call("POST", "/api/events/batch", token, {"events": events})
-    time.sleep(4)
-    return call("GET", f"/api/sessions/{sid}/focus", token)[1]
+    def jana_session(token):
+        """What Jana's real session looked like: Chrome left 6 minutes ago, then only pings."""
+        _, session = call("POST", "/api/sessions/start", token, {"task": task})
+        sid, now = session["sessionId"], int(time.time() * 1000)
+        events = [{"eventType": "WINDOW_BLURRED", "sessionId": sid, "timestamp": now - 400_000, "data": {}}]
+        events += [{"eventType": "HEARTBEAT", "sessionId": sid, "timestamp": now - ms,
+                    "data": {"activeUrl": "http://localhost:3000/", "windowFocused": False}}
+                   for ms in range(395_000, 0, -5_000)]
+        call("POST", "/api/events/batch", token, {"events": events})
+        time.sleep(4)
+        return call("GET", f"/api/sessions/{sid}/focus", token)[1]
 
 
-def idle_session(token):
-    _, session = call("POST", "/api/sessions/start", token, {"task": task})
-    sid, now = session["sessionId"], int(time.time() * 1000)
-    events = [{"eventType": "IDLE_STATE_CHANGED", "sessionId": sid, "timestamp": now - 300_000, "data": {"state": "idle"}}]
-    events += [{"eventType": "HEARTBEAT", "sessionId": sid, "timestamp": now - ms,
-                "data": {"activeUrl": "https://docs.google.com/document/d/1", "windowFocused": True}}
-               for ms in range(295_000, 0, -5_000)]
-    call("POST", "/api/events/batch", token, {"events": events})
-    time.sleep(4)
-    return call("GET", f"/api/sessions/{sid}/focus", token)[1]
+    def idle_session(token):
+        _, session = call("POST", "/api/sessions/start", token, {"task": task})
+        sid, now = session["sessionId"], int(time.time() * 1000)
+        events = [{"eventType": "IDLE_STATE_CHANGED", "sessionId": sid, "timestamp": now - 300_000, "data": {"state": "idle"}}]
+        events += [{"eventType": "HEARTBEAT", "sessionId": sid, "timestamp": now - ms,
+                    "data": {"activeUrl": "https://docs.google.com/document/d/1", "windowFocused": True}}
+                   for ms in range(295_000, 0, -5_000)]
+        call("POST", "/api/events/batch", token, {"events": events})
+        time.sleep(4)
+        return call("GET", f"/api/sessions/{sid}/focus", token)[1]
 
-token, stranger = new_user(), new_user()
-call("PATCH", "/api/preferences", token, {"profileData": {"workApps": ["Notes"], "distractionApps": ["Messages"]}})
-focused_id, focused = play(token, task, working)
-_, distracted = play(token, task, drifting)
-_, drifted = play(token, task, working + drifting)
-_, returned = play(token, task, drifting + working)
+    token, stranger = new_user(), new_user()
+    call("PATCH", "/api/preferences", token, {"profileData": {"workApps": ["Notes"], "distractionApps": ["Messages"]}})
+    focused_id, focused = play(token, task, working)
+    _, distracted = play(token, task, drifting)
+    _, drifted = play(token, task, working + drifting)
+    _, returned = play(token, task, drifting + working)
 
-_, notes = play(token, task, in_notes)
-_, gone = play(token, task, away)
-_, phone_app = play(token, task, texting)
-outside = jana_session(token)
-idle = idle_session(token)
+    _, notes = play(token, task, in_notes)
+    _, gone = play(token, task, away)
+    _, phone_app = play(token, task, texting)
+    outside = jana_session(token)
+    idle = idle_session(token)
 
-for label, r in [("focused", focused), ("distracted", distracted),
-                 ("work, then drift", drifted), ("drift, then work", returned),
-                 ("working in Notes", notes), ("away from the Mac", gone), ("in Messages", phone_app),
-                 ("outside Chrome", outside), ("idle 6 min", idle)]:
-    print(f"{label:17} focus {r['focusScore']:.2f}  model {(r['lightgbmScore'] or 0):.2f}  "
-          f"distracted {r['isDistracted']}  {r['explanation']}")
+    for label, r in [("focused", focused), ("distracted", distracted),
+                     ("work, then drift", drifted), ("drift, then work", returned),
+                     ("working in Notes", notes), ("away from the Mac", gone), ("in Messages", phone_app),
+                     ("outside Chrome", outside), ("idle 6 min", idle)]:
+        print(f"{label:17} focus {r['focusScore']:.2f}  model {(r['lightgbmScore'] or 0):.2f}  "
+              f"distracted {r['isDistracted']}  {r['explanation']}")
 
-checks = {
-    "focused session is not flagged": not focused["isDistracted"],
-    "distracted session is flagged": distracted["isDistracted"],
-    "clear gap between them": focused["focusScore"] - distracted["focusScore"] > 0.3,
-    "model service is really used": abs(focused["lightgbmScore"] - distracted["lightgbmScore"]) > 0.05,
-    "working in Notes is focused": not notes["isDistracted"] and notes["focusScore"] > 0.6,
-    "away from the Mac is flagged": gone["isDistracted"],
-    "Messages app is flagged": phone_app["isDistracted"],
-    "outside Chrome is not called on-task": "align" not in outside["explanation"] and outside["intent"] == "elsewhere",
-    "6 minutes idle is flagged": idle["isDistracted"],
-    "apps seen are offered in Preferences": call("GET", "/api/events/apps", token)[1][:2] == ["Notes", "Messages"] or
-        set(call("GET", "/api/events/apps", token)[1]) >= {"Notes", "Messages"},
-    "old master token is rejected": call("GET", "/api/events", "INTERNAL")[0] == 401,
-    "strangers cannot see a session": call("GET", f"/api/sessions/{focused_id}/focus", stranger)[0] == 404,
-    "users cannot write scores": call("POST", f"/api/sessions/{focused_id}/focus-state", token, {})[0] == 403,
-}
-for name, ok in checks.items():
-    print("PASS" if ok else "FAIL", name)
-raise SystemExit(0 if all(checks.values()) else 1)
+    checks = {
+        "focused session is not flagged": not focused["isDistracted"],
+        "distracted session is flagged": distracted["isDistracted"],
+        "clear gap between them": focused["focusScore"] - distracted["focusScore"] > 0.3,
+        "model service is really used": abs(focused["lightgbmScore"] - distracted["lightgbmScore"]) > 0.05,
+        "working in Notes is focused": not notes["isDistracted"] and notes["focusScore"] > 0.6,
+        "away from the Mac is flagged": gone["isDistracted"],
+        "Messages app is flagged": phone_app["isDistracted"],
+        "outside Chrome is not called on-task": "align" not in outside["explanation"] and outside["intent"] == "elsewhere",
+        "6 minutes idle is flagged": idle["isDistracted"],
+        "apps seen are offered in Preferences": call("GET", "/api/events/apps", token)[1][:2] == ["Notes", "Messages"] or
+            set(call("GET", "/api/events/apps", token)[1]) >= {"Notes", "Messages"},
+        "old master token is rejected": call("GET", "/api/events", "INTERNAL")[0] == 401,
+        "strangers cannot see a session": call("GET", f"/api/sessions/{focused_id}/focus", stranger)[0] == 404,
+        "users cannot write scores": call("POST", f"/api/sessions/{focused_id}/focus-state", token, {})[0] == 403,
+    }
+    for name, ok in checks.items():
+        print("PASS" if ok else "FAIL", name)
+    raise SystemExit(0 if all(checks.values()) else 1)
+
+
+if __name__ == "__main__":
+    main()

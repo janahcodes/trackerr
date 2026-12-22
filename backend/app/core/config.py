@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7
     # Shared with the context builder only. Empty means internal access is off.
     INTERNAL_TOKEN: str = ""
+    LGBM_URL: str = "http://localhost:8003"
     CONTEXT_BUILDER_URL: str = "http://localhost:8001"
     DISTRACTION_THRESHOLD: float = 0.7
 

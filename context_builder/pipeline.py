@@ -69,14 +69,15 @@ async def run_pipeline(session_id: str, user_id: str, latest_data: dict) -> dict
 
         # ── Step 3: Parallel model execution ────────────────────────────────
         lgbm_result, embed_result, llm_result = await asyncio.gather(
-            run_lightgbm(features),
+            run_lightgbm(features, user_id, context.get("metadata", {})),
             run_embedding_similarity(text, task),
             run_llm_reasoning(text, task, features, preferences),
             return_exceptions=True
         )
 
         # Fallback values if a model fails
-        lgbm_score = lgbm_result if isinstance(lgbm_result, float) else 0.5
+        model_out = lgbm_result if isinstance(lgbm_result, dict) else {"distraction_probability": 0.5, "source": "starter", "reasons": []}
+        lgbm_score = float(model_out["distraction_probability"])
         embed_alignment = embed_result if isinstance(embed_result, float) else 0.5
         llm_data = llm_result if isinstance(llm_result, dict) else {"intent": "unknown", "confidence": 0.5, "task_alignment": 0.5, "explanation": "Model unavailable"}
 
@@ -94,6 +95,15 @@ async def run_pipeline(session_id: str, user_id: str, latest_data: dict) -> dict
         )
         final_score = max(0.0, min(1.0, final_score))
         is_distracted = final_score > DISTRACTION_THRESHOLD
+        starter_distracted = is_distracted  # kept, so your model can be compared with the starter rules
+
+        # Once your own model beats the starter rules, it decides on its own.
+        if model_out["source"] == "personal":
+            final_score = lgbm_score
+            is_distracted = final_score > 0.5
+            reasons = ", ".join(model_out.get("reasons") or []) or "your past labels"
+            llm_data = {**llm_data, "intent": "distracted" if is_distracted else "focused",
+                        "explanation": f"Your model, based mostly on: {reasons}"}
         focus_score = 1.0 - final_score
 
         result = {
@@ -114,6 +124,12 @@ async def run_pipeline(session_id: str, user_id: str, latest_data: dict) -> dict
                 "text": text[:500],
                 "topFeatures": get_top_features(features),
                 "metadata": context.get("metadata", {}),
+                # What a "right / wrong" label on this score will train on.
+                "features": numeric_features(features),
+                "domain": context.get("metadata", {}).get("currentDomain", ""),
+                "app": features.get("desktop_app_name", ""),
+                "starterDistracted": starter_distracted,
+                "model": model_out["source"],
             }
         }
 
@@ -135,19 +151,21 @@ async def run_pipeline(session_id: str, user_id: str, latest_data: dict) -> dict
 
 
 # ── LAYER 2: LightGBM ────────────────────────────────────────────────────────
-async def run_lightgbm(features: dict) -> float:
+async def run_lightgbm(features: dict, user_id: str = "", metadata: dict | None = None) -> dict:
     """
-    Calls LightGBM scoring service.
-    Returns distraction probability [0, 1].
+    Asks the model service: your own model if it is ready, otherwise the starter rules.
+    Returns {distraction_probability, source, reasons}.
     """
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
-            resp = await client.post(f"{LGB_URL}/predict", json={"features": numeric_features(features)})
+            resp = await client.post(f"{LGB_URL}/predict_user", json={"userId": user_id, "features": numeric_features(features),
+                                         "domain": (metadata or {}).get("currentDomain", ""),
+                                         "app": features.get("desktop_app_name", "")})
             resp.raise_for_status()
-            return float(resp.json()["distraction_probability"])
+            return resp.json()
     except Exception as e:
-        logger.debug(f"LightGBM unavailable, using heuristic: {e}")
-        return _heuristic_score(features)
+        logger.debug(f"Model service unavailable, using heuristic: {e}")
+        return {"distraction_probability": _heuristic_score(features), "source": "starter", "reasons": []}
 
 
 def numeric_features(features: dict) -> dict:

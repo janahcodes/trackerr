@@ -7,7 +7,7 @@ const COLORS = {
   SEARCH_PERFORMED:'#f59e0b', TYPING_STOPPED:'#8b5cf6', TYPING_STARTED:'#8b5cf6',
   CLICK:'#3b82f6', SCROLL_EVENT:'#06b6d4', MEDIA_PLAY:'#f97316', MEDIA_PAUSE:'#f97316',
   IDLE_STATE_CHANGED:'#ef4444', PAGE_LOADED:'#10b981', FORM_SUBMITTED:'#10b981',
-  HEARTBEAT:'#374151', WINDOW_BLURRED:'#ef4444', KEYBOARD_SHORTCUT:'#8b5cf6',
+  HEARTBEAT:'#374151', WINDOW_BLURRED:'#ef4444', DESKTOP_ACTIVITY:'#f59e0b', AWAY_LABELED:'#10b981', KEYBOARD_SHORTCUT:'#8b5cf6',
 }
 
 function detail(ev) {
@@ -26,6 +26,10 @@ function detail(ev) {
     case 'KEYBOARD_SHORTCUT': return d.shortcut||''
     case 'TEXT_COPIED': return `${d.textLength||0} chars`
     case 'PAGE_LOADED': return trunc(d.title||d.url||'', 60)
+    case 'DESKTOP_ACTIVITY': return d.away ? `away from the Mac (${Math.round((d.idleSeconds||0)/60)} min, ${d.app||'unknown app'})` : `outside Chrome: ${d.app||'unknown app'}`
+    case 'AWAY_LABELED': return `you said: ${d.label||'?'} (${d.awayMinutes||'?'} min away)`
+    case 'WINDOW_BLURRED': return 'left Chrome'
+    case 'WINDOW_FOCUSED': return 'back in Chrome'
     default: return ''
   }
 }
@@ -250,10 +254,10 @@ export default function DashboardPage() {
   }
 
   const filtered = filter === 'all' ? liveEvents : liveEvents.filter(ev => {
-    if (filter==='nav')   return ['URL_CHANGED','TAB_SWITCHED','TAB_CREATED','TAB_CLOSED','PAGE_LOADED'].includes(ev.eventType)
+    if (filter==='nav')   return ['URL_CHANGED','TAB_SWITCHED','TAB_CREATED','TAB_CLOSED','PAGE_LOADED','DESKTOP_ACTIVITY','WINDOW_BLURRED','WINDOW_FOCUSED'].includes(ev.eventType)
     if (filter==='input') return ev.eventType.startsWith('TYPING')||ev.eventType==='INPUT_CHANGED'||ev.eventType==='SEARCH_PERFORMED'
     if (filter==='media') return ev.eventType.startsWith('MEDIA')
-    if (filter==='idle')  return ['IDLE_STATE_CHANGED','EXTENDED_INACTIVITY','WINDOW_BLURRED'].includes(ev.eventType)
+    if (filter==='idle')  return ['IDLE_STATE_CHANGED','EXTENDED_INACTIVITY','WINDOW_BLURRED','AWAY_LABELED'].includes(ev.eventType)
     return true
   })
 

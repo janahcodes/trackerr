@@ -10,7 +10,7 @@ const MAX = 200;
 // Events shown in the feed (same set as the dashboard display filter)
 const FEED_EVENTS = new Set([
   'TAB_CREATED','TAB_CLOSED','TAB_SWITCHED','URL_CHANGED',
-  'TYPING_STOPPED','WINDOW_BLURRED','WINDOW_FOCUSED','EXTENDED_INACTIVITY',
+  'TYPING_STOPPED','WINDOW_BLURRED','WINDOW_FOCUSED','EXTENDED_INACTIVITY','DESKTOP_ACTIVITY',
 ]);
 
 function showView(name) {
@@ -244,7 +244,10 @@ function addTaskStarted() {
 // Only shows an entry when the URL matches a known label — everything else is silently skipped
 function addEvent(ev) {
   const url = ev.data?.url || '';
-  const label = labelFor(url);
+  // Outside Chrome, the Mac helper names the app you are in.
+  const label = ev.eventType === 'DESKTOP_ACTIVITY'
+    ? (ev.data?.away ? 'away from the Mac' : (ev.data?.app || 'another app'))
+    : labelFor(url);
   if (!label) return;
 
   const feed = document.getElementById('feed');
@@ -259,7 +262,9 @@ function addEvent(ev) {
   el.className = 'ev-simple';
   el.dataset.label = label;
   const t = new Date(ev.timestamp || Date.now()).toLocaleTimeString('en-US',{hour12:false,hour:'2-digit',minute:'2-digit'});
-  el.innerHTML = `<span class="ev-time">${t}</span><span class="ev-pill">${label}</span>`;
+  const time = document.createElement('span'); time.className = 'ev-time'; time.textContent = t;
+  const pill = document.createElement('span'); pill.className = 'ev-pill'; pill.textContent = label;
+  el.append(time, pill);
   feed.insertBefore(el, feed.firstChild);
   while (feed.children.length > MAX) feed.removeChild(feed.lastChild);
 }

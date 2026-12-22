@@ -4,7 +4,6 @@ const DASH = 'http://localhost:3000/';
 let stats = { events:0, switches:0, distractions:0, start:null };
 let pollInt = null, statsInt = null, pollEventsInt = null, lastEventTs = 0;
 let stickyDistracted = false; // stays true until focus genuinely recovers above 60%
-let customLabels = {}; // { urlFragment: labelName } — loaded from chrome.storage.local
 const MAX = 200;
 
 // Events shown in the feed (same set as the dashboard display filter)
@@ -87,6 +86,7 @@ async function stop() {
 document.getElementById('btnStop').onclick = stop;
 document.getElementById('btnStop2').onclick = stop;
 document.getElementById('btnClear').onclick = () => {
+  clearedAt = Date.now();
   document.getElementById('feed').innerHTML = '<div class="feed-empty">Feed cleared</div>';
 };
 
@@ -142,8 +142,6 @@ function startEventPoll() {
             stats.events++;
             if (ev.eventType === 'TAB_SWITCHED') stats.switches++;
           }
-          // addEvent internally filters — only labeled URLs get shown
-          addEvent(ev);
         });
         lastEventTs = r.events[r.events.length - 1].timestamp;
       }
@@ -159,6 +157,7 @@ function startPoll(sessionId) {
       if (!authToken) return;
       const r = await fetch(`${BACKEND}/api/sessions/${sessionId}/focus`, { headers: { 'Authorization': `Bearer ${authToken}` } });
       if (r.ok) updateFocus(await r.json());
+      await refreshActivity(sessionId, authToken);
     } catch(_) {}
   }, 5000);
 }
@@ -242,48 +241,66 @@ function addTaskStarted() {
 }
 
 // Only shows an entry when the URL matches a known label — everything else is silently skipped
-function addEvent(ev) {
-  const url = ev.data?.url || '';
-  // Outside Chrome, the Mac helper names the app you are in.
-  const label = ev.eventType === 'DESKTOP_ACTIVITY'
-    ? (ev.data?.away ? 'away from the Mac' : (ev.data?.app || 'another app'))
-    : labelFor(url);
-  if (!label) return;
+// ── Activity: which part of your task you are on ─────────────────────────────
+// One line per change of activity (Writing, Shopping...), named by a small text model
+// from the page title or app. Tap a line to correct it; Trackerr learns from that.
+let clearedAt = 0, correcting = false;
 
-  const feed = document.getElementById('feed');
-  // Skip if the most recent entry already shows this same label (dedup consecutive)
-  const first = feed.querySelector('.ev-simple');
-  if (first && first.dataset.label === label) return;
-
-  const empty = feed.querySelector('.feed-empty');
-  if (empty) empty.remove();
-
-  const el = document.createElement('div');
-  el.className = 'ev-simple';
-  el.dataset.label = label;
-  const t = new Date(ev.timestamp || Date.now()).toLocaleTimeString('en-US',{hour12:false,hour:'2-digit',minute:'2-digit'});
-  const time = document.createElement('span'); time.className = 'ev-time'; time.textContent = t;
-  const pill = document.createElement('span'); pill.className = 'ev-pill'; pill.textContent = label;
-  el.append(time, pill);
-  feed.insertBefore(el, feed.firstChild);
-  while (feed.children.length > MAX) feed.removeChild(feed.lastChild);
+async function refreshActivity(sessionId, authToken) {
+  if (correcting) return;
+  const r = await fetch(`${BACKEND}/api/activity/session/${sessionId}`, { headers: { 'Authorization': `Bearer ${authToken}` } });
+  if (!r.ok) return;
+  const { timeline, activities } = await r.json();
+  renderActivity((timeline || []).filter(x => x.end > clearedAt), activities || [], authToken);
 }
-function labelFor(url) {
-  if (!url) return null;
-  // Hardcoded patterns — checked first, before user-defined labels
-  if (url.includes('colab.research.google.com')) return 'coding';
-  if (url.includes('workspace.google.com/products/docs')) return 'writing';
-  if (url.includes('reddit.com')) return 'scrolling';
-  if (
-    url.includes('instagram.com') ||
-    url.includes('twitter.com') ||
-    url.includes('x.com') ||
-    url.includes('facebook.com') ||
-    url.includes('youtube.com')
-  ) return 'social media browsing';
-  // User-defined custom labels from Preferences
-  const entry = Object.entries(customLabels).find(([fragment]) => url.includes(fragment));
-  return entry ? entry[1] : null;
+
+function renderActivity(items, activities, authToken) {
+  const feed = document.getElementById('feed');
+  if (!items.length) { feed.innerHTML = '<div class="feed-empty">Tracking your activity...</div>'; return; }
+  feed.replaceChildren(...items.slice().reverse().slice(0, MAX).map((x, i) => {
+    const el = document.createElement('div');
+    el.className = 'ev-simple';
+    el.title = `${x.example}\nTap to correct`;
+    const t = document.createElement('span'); t.className = 'ev-time';
+    t.textContent = new Date(x.start).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
+    const pill = document.createElement('span'); pill.className = 'ev-pill'; pill.textContent = x.activity;
+    const note = document.createElement('span'); note.className = 'ev-note';
+    const now = i === 0;
+    note.textContent = x.away ? 'away from the Mac'
+      : now && x.pausedMinutes ? `paused ${x.pausedMinutes} min`
+      : x.minutes >= 1 ? `${Math.round(x.minutes)} min` : '';
+    el.append(t, pill, note);
+    if (x.activity !== 'Outside Chrome') el.onclick = () => startCorrect(el, x, activities, authToken);
+    return el;
+  }));
+}
+
+function startCorrect(el, item, activities, authToken) {
+  if (correcting) return;
+  correcting = true;
+  const sel = document.createElement('select');
+  sel.className = 'ev-correct';
+  for (const name of [...activities.filter(a => a !== item.activity), 'Something else...']) {
+    const o = document.createElement('option'); o.textContent = name; sel.append(o);
+  }
+  sel.prepend(new Option(`Not ${item.activity}? I was...`, '', true, true));
+  const done = () => { correcting = false; sel.remove(); };
+  sel.onchange = async () => {
+    let activity = sel.value;
+    if (activity === 'Something else...') activity = (prompt('What were you doing?') || '').trim();
+    if (!activity) return done();
+    try {
+      await fetch(`${BACKEND}/api/activity/correct`, {
+        method: 'POST', headers: { 'Authorization': `Bearer ${authToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ example: item.example, activity }),
+      });
+      el.querySelector('.ev-pill').textContent = activity;
+    } catch (_) {}
+    done();
+  };
+  sel.onblur = done;
+  el.after(sel);
+  sel.focus();
 }
 
 // React to session changes elsewhere (dashboard, popup) so the UI never goes stale
@@ -291,9 +308,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
 
   // ── Custom labels updated from Preferences ────────────────────────────────
-  if ('customLabels' in changes) {
-    customLabels = changes.customLabels.newValue || {};
-  }
 
   // ── Distraction cleared (user clicked "Go Back to Task") ──────────────────
   if ('distractionCleared' in changes) {
@@ -374,8 +388,7 @@ if (changes.sessionActive && changes.sessionActive.newValue === true) {
 });
 
 async function init() {
-  const d = await chrome.storage.local.get(['authToken','sessionId','sessionActive','currentTask','taskDescription','sessionStartTime','customLabels']);
-  customLabels = d.customLabels || {};
+  const d = await chrome.storage.local.get(['authToken','sessionId','sessionActive','currentTask','taskDescription','sessionStartTime']);
   if (d.sessionActive && d.sessionId) {
     // Show cached task name immediately so there's no blank flash
     document.getElementById('tName').textContent = d.currentTask || '—';

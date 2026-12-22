@@ -14,7 +14,8 @@ import logging
 from datetime import datetime, timezone
 
 from features import ContextFeatureBuilder
-from pipeline import run_pipeline
+from pipeline import run_pipeline, fetch_recent_events, fetch_user_preferences
+import activity as activity_model
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -42,6 +43,21 @@ async def analyze(req: AnalyzeRequest):
     """
     result = await run_pipeline(req.session_id, req.user_id, req.latest_data)
     return result
+
+
+@app.get("/activity/{session_id}")
+async def session_activity(session_id: str, user_id: str):
+    """The session as a short list of activities: one line per change."""
+    events, prefs = await asyncio.gather(fetch_recent_events(session_id, limit=2000), fetch_user_preferences(user_id))
+    now = int(datetime.now(timezone.utc).timestamp() * 1000)
+    return {"timeline": await asyncio.to_thread(activity_model.timeline, events, prefs, now),
+            "activities": [a["name"] for a in activity_model.activities_for(prefs)]}
+
+
+@app.get("/activities")
+async def activity_list(user_id: str):
+    return {"activities": activity_model.activities_for(await fetch_user_preferences(user_id)),
+            "defaults": activity_model.DEFAULT_ACTIVITIES}
 
 
 @app.get("/health")

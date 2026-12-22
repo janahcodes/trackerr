@@ -70,6 +70,35 @@ function AppList({title,hint,listKey,otherKey,tone,placeholder,form,setProfile,s
   )
 }
 
+// The activities the side panel names (Writing, Shopping...). A small text model matches pages
+// and apps to them by meaning; corrections you make in the side panel are remembered here.
+function Activities({form,setProfile,defaults}){
+  const [name,setName]=useState(''), [desc,setDesc]=useState('')
+  const list=form.profileData?.activities||defaults
+  const corrections=(form.profileData?.activityExamples||[]).length
+  const add=()=>{
+    const n=name.trim(); if(!n||list.some(a=>a.name.toLowerCase()===n.toLowerCase())) return
+    setProfile('activities',[...list,{name:n,description:desc.trim()||n}]); setName(''); setDesc('')
+  }
+  return(
+    <Sec title="ACTIVITIES (SIDE PANEL)">
+      <p className={s.hint}>The side panel names what you are doing with one of these. Add a few words so it knows what each means. Tap a line in the side panel to correct it.</p>
+      <div className={s.tagList}>{list.map(a=><span key={a.name} className={s.tag} title={a.description}>{a.name}<button onClick={()=>setProfile('activities',list.filter(x=>x.name!==a.name))}>✕</button></span>)}</div>
+      <div className={s.tagInput}>
+        <input className={s.input} style={{flex:1}} placeholder="Activity (e.g. Essay)" value={name} onChange={e=>setName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')add()}}/>
+        <input className={s.input} style={{flex:2}} placeholder="What it means (e.g. writing my speech recognition essay)" value={desc} onChange={e=>setDesc(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')add()}}/>
+        <button className={s.addBtn} onClick={add}>+</button>
+      </div>
+      <p className={s.hint} style={{marginTop:6}}>
+        {corrections?`${corrections} correction${corrections>1?'s':''} remembered. `:''}
+        {form.profileData?.activities&&<button className={s.linkBtn} onClick={()=>setProfile('activities',null)}>Back to the starting list</button>}
+        {corrections>0&&<> · <button className={s.linkBtn} onClick={()=>setProfile('activityExamples',[])}>Forget corrections</button></>}
+        {' '}Saved with <strong>Save Changes</strong>.
+      </p>
+    </Sec>
+  )
+}
+
 export default function PreferencesPage(){
   const {prefs,fetch,update}=usePrefsStore()
   const [form,setForm]=useState(null)
@@ -79,22 +108,14 @@ export default function PreferencesPage(){
   const [newB,setNewB]=useState('')
   const [advancedOpen,setAdvancedOpen]=useState(false)
 
-  // Custom URL labels
-  const [customLabels,setCustomLabels]=useState({})
-  const [newLabelUrl,setNewLabelUrl]=useState('')
-  const [newLabelName,setNewLabelName]=useState('')
 
   useEffect(()=>{fetch().then(p=>setForm({...p,profileData:p?.profileData||{}}))},[])
   const [seenApps,setSeenApps]=useState([])
   useEffect(()=>{apiFetch('/events/apps').then(a=>setSeenApps(Array.isArray(a)?a:[])).catch(()=>{})},[])
 
-  // Load saved custom labels on mount
-  useEffect(()=>{
-    try{
-      const saved=JSON.parse(localStorage.getItem('trackerr-custom-labels')||'{}')
-      if(saved&&typeof saved==='object'&&!Array.isArray(saved)) setCustomLabels(saved)
-    }catch{}
-  },[])
+  // Activities shown in the side panel (Writing, Shopping...). A starting list until you change it.
+  const [defaultActivities,setDefaultActivities]=useState([])
+  useEffect(()=>{apiFetch('/activity/list').then(r=>setDefaultActivities(r.defaults||[])).catch(()=>{})},[])
 
   const set=(k,v)=>setForm(f=>({...f,[k]:v}))
   const setProfile=(k,v)=>setForm(f=>({...f,profileData:{...(f.profileData||{}),[k]:v}}))
@@ -105,27 +126,11 @@ export default function PreferencesPage(){
   })
   const labelRulesText=(form?.profileData?.label_rules||[]).join('\n')
 
-  const addCustomLabel=()=>{
-    const url=newLabelUrl.trim(), name=newLabelName.trim()
-    if(!url||!name) return
-    const next={...customLabels,[url]:name}
-    setCustomLabels(next)
-    try{localStorage.setItem('trackerr-custom-labels',JSON.stringify(next))}catch{}
-    setNewLabelUrl(''); setNewLabelName('')
-  }
-  const removeCustomLabel=(url)=>{
-    const next={...customLabels}; delete next[url]
-    setCustomLabels(next)
-    try{localStorage.setItem('trackerr-custom-labels',JSON.stringify(next))}catch{}
-  }
 
   const handleSave=async()=>{
     setSaving(true)
     try{
       await update(form)
-      // Persist custom labels locally and push to extension background
-      try{localStorage.setItem('trackerr-custom-labels',JSON.stringify(customLabels))}catch{}
-      window.postMessage({source:'TRACKERR_DASH',type:'SET_CUSTOM_LABELS',payload:{labels:customLabels}},'*')
       setSaved(true); setTimeout(()=>setSaved(false),2000)
     }catch(_){}
     finally{setSaving(false)}
@@ -199,41 +204,7 @@ export default function PreferencesPage(){
           </Sec>
           <AppList title="WORK APPS (OUTSIDE CHROME)" hint="When you leave Chrome, time in these apps counts as focus. Use the name shown in your Mac's menu bar." listKey="workApps" otherKey="distractionApps" tone={s.tagGreen} placeholder="Notes" form={form} setProfile={setProfile} seen={seenApps}/>
           <AppList title="DISTRACTING APPS" hint="Time in these apps counts as distraction. Apps on neither list show as unknown." listKey="distractionApps" otherKey="workApps" tone={s.tagRed} placeholder="Messages" form={form} setProfile={setProfile} seen={seenApps}/>
-          <Sec title="CUSTOM URL LABELS">
-            <p className={s.hint}>Assign a display label to any URL fragment — shown in your live feed and sidepanel instead of the raw URL.</p>
-            {Object.keys(customLabels).length>0&&(
-              <div className={s.tagList} style={{marginBottom:8,flexDirection:'column',gap:5}}>
-                {Object.entries(customLabels).map(([url,name])=>(
-                  <span key={url} className={s.tag} style={{background:'#6366f118',borderColor:'#6366f133',display:'flex',alignItems:'center',gap:6,width:'fit-content'}}>
-                    <span style={{color:'var(--accent)',fontWeight:600,fontSize:12}}>{url}</span>
-                    <span style={{color:'var(--text3)',fontSize:11}}>→</span>
-                    <span style={{color:'var(--text2)',fontSize:12}}>{name}</span>
-                    <button onClick={()=>removeCustomLabel(url)} style={{marginLeft:4}}>✕</button>
-                  </span>
-                ))}
-              </div>
-            )}
-            <div className={s.tagInput}>
-              <input
-                className={s.input}
-                placeholder="URL fragment (e.g. github.com)"
-                value={newLabelUrl}
-                onChange={e=>setNewLabelUrl(e.target.value)}
-                onKeyDown={e=>{ if(e.key==='Enter') addCustomLabel() }}
-                style={{flex:1}}
-              />
-              <input
-                className={s.input}
-                placeholder="Label (e.g. Coding)"
-                value={newLabelName}
-                onChange={e=>setNewLabelName(e.target.value)}
-                onKeyDown={e=>{ if(e.key==='Enter') addCustomLabel() }}
-                style={{flex:1}}
-              />
-              <button className={s.addBtn} onClick={addCustomLabel} title="Add label">+</button>
-            </div>
-            <p className={s.hint} style={{marginTop:6}}>Labels are saved when you click <strong>Save Changes</strong>.</p>
-          </Sec>
+          <Activities form={form} setProfile={setProfile} defaults={defaultActivities}/>
           <Sec title="TELL THE MODEL ABOUT YOU">
             <p className={s.hint}>Used in LLM reasoning — describe your work, tools, and exceptions.</p>
             <textarea className={s.textarea} rows={4} placeholder="e.g. I'm a developer. I use GitHub, Notion, Figma. YouTube is sometimes research but usually a distraction." value={form.customContext||''} onChange={e=>set('customContext',e.target.value)}/>

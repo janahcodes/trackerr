@@ -474,10 +474,6 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
     });
     return true;
   }
-  if (type==='SET_CUSTOM_LABELS') {
-    chrome.storage.local.set({ customLabels: payload?.labels || {} });
-    respond({ok:true}); return;
-  }
   if (type==='REMIND_IN_5') {
     const snoozeUntil = Date.now() + 5 * 60 * 1000;
     chrome.storage.local.set({ snoozeUntil });

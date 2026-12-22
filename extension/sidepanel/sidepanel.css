@@ -113,3 +113,5 @@ body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13
 .ev-simple{cursor:pointer;}
 .ev-note{font-size:9px;color:var(--text3);margin-left:auto;}
 .ev-correct{margin:2px 0 4px 40px;font-size:11px;background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:3px 6px;}
+.ev-unsure .ev-pill{font-weight:500;color:var(--text2);border-style:dashed;}
+.ev-time{min-width:78px;}

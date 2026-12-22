@@ -257,20 +257,22 @@ async function refreshActivity(sessionId, authToken) {
 function renderActivity(items, activities, authToken) {
   const feed = document.getElementById('feed');
   if (!items.length) { feed.innerHTML = '<div class="feed-empty">Tracking your activity...</div>'; return; }
+  const hm = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   feed.replaceChildren(...items.slice().reverse().slice(0, MAX).map((x, i) => {
+    const now = i === 0;
     const el = document.createElement('div');
-    el.className = 'ev-simple';
-    el.title = `${x.example}\nTap to correct`;
+    el.className = 'ev-simple' + (x.unsure ? ' ev-unsure' : '');
+    el.title = x.example ? `${x.example}\nTap to correct` : '';
     const t = document.createElement('span'); t.className = 'ev-time';
-    t.textContent = new Date(x.start).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
+    t.textContent = now ? `${hm(x.start)} – now` : `${hm(x.start)} – ${hm(x.end)}`;
     const pill = document.createElement('span'); pill.className = 'ev-pill'; pill.textContent = x.activity;
     const note = document.createElement('span'); note.className = 'ev-note';
-    const now = i === 0;
-    note.textContent = x.away ? 'away from the Mac'
+    const mins = Math.round(x.minutes);
+    note.textContent = x.unsure ? 'tap to name it'
       : now && x.pausedMinutes ? `paused ${x.pausedMinutes} min`
-      : x.minutes >= 1 ? `${Math.round(x.minutes)} min` : '';
+      : mins >= 1 ? `${mins} min` : '';
     el.append(t, pill, note);
-    if (x.activity !== 'Outside Chrome') el.onclick = () => startCorrect(el, x, activities, authToken);
+    if (!['Outside Chrome', 'Away'].includes(x.activity) && x.example) el.onclick = () => startCorrect(el, x, activities, authToken);
     return el;
   }));
 }
@@ -280,10 +282,10 @@ function startCorrect(el, item, activities, authToken) {
   correcting = true;
   const sel = document.createElement('select');
   sel.className = 'ev-correct';
-  for (const name of [...activities.filter(a => a !== item.activity), 'Something else...']) {
+  for (const name of [...activities.filter(a => a !== item.activity || item.unsure), 'Something else...']) {
     const o = document.createElement('option'); o.textContent = name; sel.append(o);
   }
-  sel.prepend(new Option(`Not ${item.activity}? I was...`, '', true, true));
+  sel.prepend(new Option(item.unsure ? 'What were you doing?' : `Not ${item.activity}? I was...`, '', true, true));
   const done = () => { correcting = false; sel.remove(); };
   sel.onchange = async () => {
     let activity = sel.value;

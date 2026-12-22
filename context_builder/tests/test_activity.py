@@ -59,3 +59,25 @@ def test_times_sent_as_text_by_the_api():
     t = activity.timeline(events, {}, T0 + 10 * S + 3 * 60 * S)
     assert t[-1]["activity"] == "Writing" and t[-1]["pausedMinutes"] == 3, t
     assert activity.current_activity(events, {}, T0 + 60 * S) == "Writing"
+
+
+def test_locked_screen_is_away_not_an_activity():
+    events = [docs(0), ev(10, "TYPING_STOPPED"), ev(60, "WINDOW_BLURRED"), ev(61, "DESKTOP_ACTIVITY", app="loginwindow"),
+              ev(700, "DESKTOP_ACTIVITY", app="Microsoft Word", away=False)]
+    t = activity.timeline(events, {}, T0 + 800 * S)
+    assert [x["activity"] for x in t] == ["Writing", "Away", "Writing"], t
+
+
+def test_trackerr_and_chrome_pages_are_not_lines():
+    events = [docs(0), ev(10, "TYPING_STOPPED"),
+              ev(60, "TAB_SWITCHED", url="http://localhost:3000/", title="Trackerr"),
+              ev(120, "TAB_SWITCHED", url="chrome://extensions/", title="Extensions"),
+              ev(180, "URL_CHANGED", url="https://docs.google.com/document/d/1", title="Speech recognition essay - Google Docs")]
+    t = activity.timeline(events, {}, T0 + 200 * S)
+    assert [x["activity"] for x in t] == ["Writing"], t
+
+
+def test_unsure_shows_the_app_name_not_a_guess():
+    events = [ev(0, "DESKTOP_ACTIVITY", app="Finder", away=False)]
+    t = activity.timeline(events, {}, T0 + 300 * S)
+    assert t[0]["activity"] == "Finder" and t[0]["unsure"] and t[0]["pausedMinutes"] == 0, t

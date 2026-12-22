@@ -41,12 +41,25 @@ When your model decides, it also says which signals mattered most for that score
 ## What you are doing, in the side panel
 The side panel shows which part of your task you are on, one line per change: *Writing*, *Researching*, *Shopping*...
 
-- A small text model (all-MiniLM-L6-v2, about 90 MB, runs on your computer) reads the page title or the app name and picks the closest activity by meaning. Writing in Google Docs and writing in Word are both *Writing*.
+- A small text model (bge-small-en-v1.5, about 67 MB, runs on your computer) turns the page title or app name into numbers, and a classifier trained on made-up examples plus your corrections picks the activity. Writing in Google Docs and writing in Word are both *Writing*.
+- **When it is not sure, it says so**: the line shows the site or app name (*github.com*, *Finder*) and *tap to name it*, instead of a wrong guess.
+- A locked screen or time away is *Away*. Trackerr's own pages and Chrome's new tab and settings pages are not lines.
 - Going back and forth between tabs for the same thing stays one line; detours shorter than 20 seconds are ignored.
-- The current line shows *paused N min* when you have not typed, scrolled or clicked for a while.
-- Tap a line to correct it. Your correction wins whenever a page looks like that one again.
+- The current line shows *paused N min* when you have not typed, scrolled or clicked in Chrome for a while.
+- Tap a line to correct it. Corrections count five times as much as the starting examples, and win outright on pages that look the same.
 - Edit the list of activities in Preferences. The default list is only a starting point.
-- The current activity is saved with every score, so your own model (above) can learn things like "an open doc with no typing" from your labels.
+- The current activity is saved with every score, so your own model (above) can learn from it.
+
+**How well it works** (made-up test set of 88 titles and apps, never used for training, `context_builder/tests/eval_activity.py`):
+
+| Approach | Right | Wrong | Not sure |
+|---|---|---|---|
+| Closest description, all-MiniLM-L6-v2 (step 6) | 60 | 28 | 0 |
+| Trained classifier, all-MiniLM-L6-v2 | 50 | 3 | 35 |
+| Nearest examples, bge-small-en-v1.5 | 56 | 7 | 25 |
+| **Trained classifier, bge-small-en-v1.5 (now)** | **61** | **1** | **26** |
+
+The "not sure" cut-off is chosen by cross-validation on the training examples (names an activity only where it was right at least 9 times in 10), not on the test set. Made-up titles are easier than real ones; real accuracy depends on your corrections.
 
 The dashboard's live feed still shows every event.
 

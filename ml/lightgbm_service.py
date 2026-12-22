@@ -212,6 +212,15 @@ READABLE = {
     "clicks_per_min": "clicking", "scroll_depth_max": "scrolling", "searches_per_min": "searching",
     "time_since_last_event_s": "time since your last action", "window_event_density": "how busy you were",
 }
+for _w, _words in {"1m": "in the last minute", "5m": "in the last 5 minutes", "15m": "in the last 15 minutes", "60m": "in the last hour"}.items():
+    READABLE.update({f"tab_switches_per_min_{_w}": f"switching tabs {_words}", f"keystrokes_per_min_{_w}": f"typing {_words}",
+                     f"active_share_{_w}": f"how much of the time you were active {_words}", f"events_per_min_{_w}": f"how busy you were {_words}",
+                     f"url_changes_per_min_{_w}": f"changing pages {_words}", f"clicks_per_min_{_w}": f"clicking {_words}",
+                     f"unique_domains_{_w}": f"how many sites you visited {_words}", f"domain_switches_{_w}": f"jumping between sites {_words}"})
+READABLE.update({"tab_switches_per_min_change": "switching tabs more or less than usual just now",
+                 "keystrokes_per_min_change": "typing more or less than usual just now",
+                 "active_share_change": "being more or less active than usual just now",
+                 "events_per_min_change": "being busier or quieter than usual just now"})
 
 
 class UserSample(BaseModel):

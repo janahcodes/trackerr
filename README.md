@@ -32,7 +32,7 @@ Chrome can't see other apps, so on its own Trackerr can't tell working in anothe
 Trackerr learns what focus looks like **for you**.
 
 1. **Label it.** On the dashboard, tap *Focused* or *Distracted* whenever you like. After time away from the Mac, your answer (phone, or thinking/reading) is a label too.
-2. **Your own model.** Every label retrains a LightGBM model that is yours alone. It learns which sites and apps distract *you* from your labels instead of from fixed lists.
+2. **Your own model.** Every label retrains a LightGBM model that is yours alone. It learns which sites and apps distract *you* from your labels instead of from fixed lists. It sees your behaviour over the last 1, 5, 15 and 60 minutes (typing, tab switching, pages, clicks, how much of the time you were active) and how the last minute compares with the last 15, so it can tell a quick check of something from a slow drift away from the task.
 3. **A fair test.** Your model takes over only when it beats the starter rules on labels it was not trained on (4-fold cross-validation, balanced accuracy). The dashboard shows both scores.
 4. **Until then: starter rules.** With fewer than 30 labels, or while the starter rules are still more accurate, hand-written rules decide (behaviour signals, task match and intent).
 

@@ -34,7 +34,18 @@ Trackerr learns what focus looks like **for you**.
 1. **Label it.** On the dashboard, tap *Focused* or *Distracted* whenever you like. After time away from the Mac, your answer (phone, or thinking/reading) is a label too.
 2. **Your own model.** Every label retrains a LightGBM model that is yours alone. It learns which sites and apps distract *you* from your labels instead of from fixed lists. It sees your behaviour over the last 1, 5, 15 and 60 minutes (typing, tab switching, pages, clicks, how much of the time you were active) and how the last minute compares with the last 15, so it can tell a quick check of something from a slow drift away from the task.
 3. **A fair test.** Your model takes over only when it beats the starter rules on labels it was not trained on (4-fold cross-validation, balanced accuracy). The dashboard shows both scores.
-4. **Until then: starter rules.** With fewer than 30 labels, or while the starter rules are still more accurate, hand-written rules decide (behaviour signals, task match and intent).
+4. **Until then: starter rules.** With fewer than 30 labels, or while the starter rules are still more accurate, starter rules decide from behaviour signals and how well your pages match your task. There are no built-in lists of "good" or "bad" sites: the same small text model as the side panel judges whether each page fits the task you typed, so a YouTube lecture can be on task and a GitHub repo off task.
+5. **Steady, not jumpy.** The score shown is smoothed over about the last minute, and "distracted" switches on above one level and off only below a lower one. A 20-second look at something else does not raise an alarm; staying off task does, within about a minute.
+
+**Does a page fit the task?** On 96 made-up task and page pairs (`context_builder/tests/task_pairs.py`), the cut-off was chosen on six tasks and scored on the other six:
+
+| Method | Balanced accuracy on unseen tasks |
+|---|---|
+| Shared words with the task (before) | 0.69 |
+| Built-in site lists (before) | 0.65 |
+| Text model, similarity to the task (now) | 0.92 |
+
+All four of its mistakes called an on-task page off task (for example a Khan Academy page on SN1 reactions while studying organic chemistry), which is why the smoothing above matters.
 
 When your model decides, it also says which signals mattered most for that score.
 

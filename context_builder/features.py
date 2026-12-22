@@ -17,20 +17,9 @@ from collections import Counter
 from urllib.parse import urlparse
 from typing import Any
 
+import task_match
 
-# Event categories for classification
-PRODUCTIVE_DOMAINS = {
-    "github.com", "gitlab.com", "stackoverflow.com", "docs.google.com",
-    "notion.so", "linear.app", "jira.atlassian.com", "figma.com",
-    "code.visualstudio.com", "developer.mozilla.org", "arxiv.org",
-    "scholar.google.com", "medium.com", "substack.com"
-}
 
-DISTRACTION_DOMAINS = {
-    "youtube.com", "twitter.com", "x.com", "reddit.com", "instagram.com",
-    "tiktok.com", "facebook.com", "netflix.com", "twitch.tv", "discord.com",
-    "9gag.com", "buzzfeed.com", "dailymail.co.uk"
-}
 
 
 # Apps outside the browser, as the Mac helper names them. Lower case.
@@ -41,10 +30,6 @@ LOCKED_APPS = {"loginwindow", "screensaverengine"}
 AWAY_AFTER_S = 180
 DESKTOP_MAX_S = 3600  # a report stays current until you return to Chrome, at most an hour
 
-
-NEUTRAL_DOMAINS = {
-    "google.com", "bing.com", "wikipedia.org", "news.ycombinator.com"
-}
 
 
 class ContextFeatureBuilder:
@@ -91,6 +76,7 @@ class ContextFeatureBuilder:
         domain_features = self._domain_features(recent)
         decay_features = self._temporal_decay_features(recent, now)
         task_cont = self._task_continuity(recent, task)
+        task_pages = self.task_match_features(recent, task)
         windows = self.window_features([e for e in ordered if self._is_activity(e)], now)
         desktop = self.desktop_features(ordered, now, preferences or {})
         state = self.state_features(ordered, now)
@@ -105,6 +91,7 @@ class ContextFeatureBuilder:
             **domain_features,
             **decay_features,
             **task_cont,
+            **task_pages,
             **desktop,
             **state,
             **windows,
@@ -364,22 +351,38 @@ class ContextFeatureBuilder:
                 domains.append(domain)
 
         if not domains:
-            return {"unique_domains": 0, "productive_domain_ratio": 0, "distraction_domain_ratio": 0, "domain_switches": 0}
+            return {"unique_domains": 0, "domain_switches": 0}
 
         domain_counts = Counter(domains)
         total = len(domains)
 
-        productive = sum(1 for d in domains if any(pd in d for pd in PRODUCTIVE_DOMAINS))
-        distraction = sum(1 for d in domains if any(dd in d for dd in DISTRACTION_DOMAINS))
         switches = sum(1 for i in range(1, len(domains)) if domains[i] != domains[i - 1])
 
         return {
             "unique_domains": len(domain_counts),
-            "productive_domain_ratio": productive / total,
-            "distraction_domain_ratio": distraction / total,
             "domain_switches": switches,
             "top_domain": domain_counts.most_common(1)[0][0] if domain_counts else "",
         }
+
+    def task_match_features(self, events: list[dict], task: str) -> dict:
+        """How many recent pages match the task, judged by the text model (task_match.py), not by site lists.
+        A YouTube lecture can be on task and a GitHub repo off task."""
+        pages = []
+        for e in reversed(events):
+            url = self._effective_url(e)
+            title = e.get("page_title") or (e.get("data") or {}).get("title") or (e.get("data") or {}).get("pageTitle") or ""
+            if url and title:
+                text = f"{title} · {self._extract_domain(url)}"
+                if text not in pages:
+                    pages.append(text)
+            if len(pages) == 10:
+                break
+        if not task or not task.strip() or not pages:
+            return {"on_task_page_ratio": 0.0, "off_task_page_ratio": 0.0, "task_match_mean": 0.5}
+        sims = task_match.similarities([task] * len(pages), pages)
+        on = sum(s >= task_match.CUT for s in sims)
+        return {"on_task_page_ratio": on / len(sims), "off_task_page_ratio": 1 - on / len(sims),
+                "task_match_mean": sum(sims) / len(sims)}
 
     def _temporal_decay_features(self, events: list[dict], now: datetime) -> dict:
         """Time-decay weighted activity score — recent events matter more."""
@@ -500,7 +503,7 @@ class ContextFeatureBuilder:
 
         parts.append(f"Tab switches: {int(features.get('tab_switches_total', 0))}")
         parts.append(f"Typing rate: {features.get('typing_rate', 0):.2f}")
-        parts.append(f"Distraction domains: {features.get('distraction_domain_ratio', 0):.2f}")
+        parts.append(f"Pages unrelated to the task: {features.get('off_task_page_ratio', 0):.2f}")
 
         return " | ".join(parts)
 
@@ -591,7 +594,7 @@ class ContextFeatureBuilder:
     def _empty_context(self, task: str) -> dict:
         return {
             "features": {k: 0 for k in ["hour_of_day", "day_of_week", "tab_switches_per_min", "typing_rate",
-                                          "distraction_domain_ratio", "productive_domain_ratio", "engagement_score",
+                                          "off_task_page_ratio", "on_task_page_ratio", "engagement_score",
                                           "is_idle", "decayed_activity_score", "task_continuity_score",
                                           "off_task_searches"]},
             "text": f"Task: {task} | No recent activity",

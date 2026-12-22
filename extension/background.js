@@ -17,7 +17,6 @@ let lastDistractionState = false;
 let lastWorkTabId = null;    // last task-looking tab (for "Go Back to Task")
 let lastUserTabId = null;    // last non-dashboard tab (where to show the overlay)
 let cachedBlockedSites = []; // user's "always distracting" sites, refreshed every sync
-const DISTRACTION_DOMAINS_BG = ['youtube.com','twitter.com','x.com','reddit.com','instagram.com','tiktok.com','facebook.com','netflix.com','twitch.tv','discord.com','9gag.com'];
 
 // Recently-stopped session — prevents syncSession from resurrecting it before the backend commits
 let lastStoppedId = null, lastStoppedAt = 0;
@@ -151,10 +150,6 @@ chrome.tabs.onActivated.addListener(async (info) => {
   q('TAB_SWITCHED', { tabId: info.tabId, url: tab.url||'', title: tab.title||'' });
   const tabUrl = tab.url || '';
   checkInstantDistraction(tabUrl, info.tabId);
-  const isDistractDomain = DISTRACTION_DOMAINS_BG.some(d => tabUrl.includes(d));
-  if (!isDistractDomain && !tabUrl.startsWith('chrome://') && !tabUrl.startsWith('chrome-extension://')) {
-    lastWorkTabId = info.tabId;
-  }
   const isDash = tabUrl.includes(DASHBOARD_URL);
   if (!tabUrl.startsWith('chrome://') && !tabUrl.startsWith('chrome-extension://') && !isDash) {
     lastUserTabId = info.tabId;
@@ -330,6 +325,11 @@ async function checkFocusState() {
     if (!data || data.focusScore === null || data.focusScore === undefined) return;
 
     const isDistracted = data.isDistracted === true;
+    // "Go back to task" returns to the last tab you were on while scored as focused (no site lists).
+    if (!isDistracted) {
+      const [front] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      if (front?.url && !front.url.startsWith('chrome') && !front.url.includes(DASHBOARD_URL)) lastWorkTabId = front.id;
+    }
     console.log(`[trackerr-focus] score=${(data.focusScore*100).toFixed(0)}% distracted=${isDistracted} intent=${data.intent}`);
 
     if (isDistracted && !lastDistractionState) {

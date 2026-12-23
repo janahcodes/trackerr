@@ -46,7 +46,7 @@ SURE_PRECISION = 0.9      # name an activity only where cross-validated guesses 
 BLIP_S = 20               # a detour shorter than this between two parts of the same activity is ignored
 PAUSE_S = 120             # shown as "paused" after this long without typing, scrolling or clicking
 SILENCE_S = 300           # Chrome checks in every few seconds; this long without any event means the
-                          # computer slept or Chrome was closed (longest seen while awake: 206 s)
+                          # computer slept or Chrome was closed (longest seen while awake: 206 s in two real sessions)
 INPUT_EVENTS = {"TYPING_STARTED", "TYPING_STOPPED", "KEYSTROKE", "INPUT_CHANGED", "SCROLL_EVENT",
                 "CLICK", "SEARCH_PERFORMED", "TEXT_COPIED", "KEYBOARD_SHORTCUT"}
 PAGE_EVENTS = {"URL_CHANGED", "TAB_SWITCHED", "PAGE_LOADED"}

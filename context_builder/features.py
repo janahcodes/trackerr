@@ -40,7 +40,7 @@ class ContextFeatureBuilder:
     def __init__(self, window_seconds: int = 120):
         self.window_seconds = window_seconds  # 2 minute behavioral window
 
-    def build(self, events: list[dict], task: str = "", task_description: str = "", preferences: dict = None) -> dict:
+    def build(self, events: list[dict], task: str = "", task_description: str = "", preferences: dict = None, now: datetime | None = None) -> dict:
         """
         Main entry point. Returns structured behavioral context.
 
@@ -60,7 +60,7 @@ class ContextFeatureBuilder:
         if not events:
             return self._empty_context(task)
 
-        now = datetime.now(timezone.utc)
+        now = now or datetime.now(timezone.utc)
         # The API returns newest first; everything below expects the newest event last.
         ordered = sorted((e for e in events if self._get_ts(e)), key=self._get_ts)
         # Behaviour features use the last 2 minutes of real activity. Background pings

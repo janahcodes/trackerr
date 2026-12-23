@@ -94,3 +94,21 @@ def test_every_event_the_timeline_reads_is_asked_for():
     everything = activity.timeline(events + noise, {}, T0 + 900 * S)
     asked_for = activity.timeline([e for e in events + noise if e["event_type"] in activity.TIMELINE_EVENTS], {}, T0 + 900 * S)
     assert asked_for == everything and len(everything) >= 3
+
+
+def test_time_asleep_is_away_not_the_open_page():
+    """Lid closed for two hours with the essay open: 20 minutes of writing before, 10 after."""
+    M = 60 * S
+    events = [docs(0)] + [ev(60 * m, "TYPING_STOPPED") for m in [*range(1, 21), *range(141, 151)]]
+    asleep = [(T0 + 20 * M, T0 + 140 * M)]
+    t = activity.timeline(events, {}, T0 + 150 * M, asleep)
+    assert [(x["activity"], x["minutes"]) for x in t] == [("Writing", 20), ("Away", 120), ("Writing", 10)], t
+
+
+def test_still_asleep_and_locked_before_sleep_stay_away():
+    M = 60 * S
+    t = activity.timeline([docs(0), ev(60, "TYPING_STOPPED")], {}, T0 + 90 * M, [(T0 + M, T0 + 90 * M)])
+    assert [(x["activity"], x["minutes"]) for x in t] == [("Writing", 1), ("Away", 89)], t
+    locked = [docs(0), ev(60, "DESKTOP_ACTIVITY", app="loginwindow"), ev(3600, "TAB_SWITCHED", url="https://www.amazon.com/dp/B0", title="Wireless headphones: Amazon.com: Electronics")]
+    t = activity.timeline(locked, {}, T0 + 70 * M, [(T0 + M, T0 + 60 * M)])
+    assert [x["activity"] for x in t] == ["Writing", "Away", "Shopping"], t

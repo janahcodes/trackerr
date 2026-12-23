@@ -10,6 +10,7 @@ Fusion: weighted combination → final distraction score
 """
 import asyncio
 
+import clock
 import steady
 import task_match
 import httpx
@@ -67,12 +68,13 @@ async def run_pipeline(session_id: str, user_id: str, latest_data: dict) -> dict
         task_desc = session_info.get("description", "")
 
         # ── Step 2: Build context ────────────────────────────────────────────
-        context = feature_builder.build(events, task=task, task_description=task_desc, preferences=preferences)
+        now = clock.not_before(datetime.now(timezone.utc), (feature_builder._get_ts(e) for e in events))
+        context = feature_builder.build(events, now=now, task=task, task_description=task_desc, preferences=preferences)
         features = context["features"]
         text = context["text"]
         # Which part of the task you are on (Writing, Shopping...), so your model can learn
         # things like "writing without typing for a while" from your labels.
-        activity = current_activity(events, preferences, int(datetime.now(timezone.utc).timestamp() * 1000))
+        activity = current_activity(events, preferences, int(now.timestamp() * 1000))
         context.setdefault("metadata", {})["activity"] = activity
 
         # ── Step 3: Parallel model execution ────────────────────────────────
@@ -514,6 +516,27 @@ async def fetch_recent_events(session_id: str, limit: int = 2000, types: set[str
             return []
     except Exception:
         return []
+
+
+async def fetch_silences(session_id: str, min_s: int, now_ms: int) -> tuple[list[tuple[int, int]], int]:
+    """(start, end) of every stretch with no events at all, including one that is still going on.
+    Also now, corrected: see clock.py."""
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(
+                f"{BACKEND_DB_URL}/api/events/silences",
+                params={"session_id": session_id, "min_s": min_s},
+                headers={"Authorization": f"Bearer {INTERNAL_TOKEN}"}
+            )
+            resp.raise_for_status()
+            body = resp.json()
+    except Exception:
+        return [], now_ms
+    now_ms = max(now_ms, body["last"] or 0)
+    found = [(g["start"], g["end"]) for g in body["silences"]]
+    if body["last"] and now_ms - body["last"] >= min_s * 1000:
+        found.append((body["last"], now_ms))
+    return found, now_ms
 
 
 async def fetch_session_info(session_id: str) -> dict:

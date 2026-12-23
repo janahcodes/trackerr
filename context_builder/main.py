@@ -14,7 +14,7 @@ import logging
 from datetime import datetime, timezone
 
 from features import ContextFeatureBuilder
-from pipeline import run_pipeline, fetch_recent_events, fetch_user_preferences
+from pipeline import run_pipeline, fetch_recent_events, fetch_silences, fetch_user_preferences
 import activity as activity_model
 
 logging.basicConfig(level=logging.INFO)
@@ -49,9 +49,11 @@ async def analyze(req: AnalyzeRequest):
 async def session_activity(session_id: str, user_id: str, end_ms: int | None = None):
     """The session as a short list of activities: one line per change.
     end_ms: when the session ended, so its last line stops there instead of running until now."""
-    events, prefs = await asyncio.gather(fetch_recent_events(session_id, limit=20000, types=activity_model.TIMELINE_EVENTS), fetch_user_preferences(user_id))
     now = end_ms or int(datetime.now(timezone.utc).timestamp() * 1000)
-    return {"timeline": await asyncio.to_thread(activity_model.timeline, events, prefs, now),
+    events, prefs, (silences, now) = await asyncio.gather(
+        fetch_recent_events(session_id, limit=20000, types=activity_model.TIMELINE_EVENTS),
+        fetch_user_preferences(user_id), fetch_silences(session_id, activity_model.SILENCE_S, now))
+    return {"timeline": await asyncio.to_thread(activity_model.timeline, events, prefs, now, silences),
             "activities": [a["name"] for a in activity_model.activities_for(prefs)]}
 
 

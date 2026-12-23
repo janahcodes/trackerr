@@ -22,6 +22,7 @@ jobs:
       - run: pip install -r backend/requirements.txt -r context_builder/requirements.txt pytest
       - run: cd backend && python -m pytest -q tests
       - run: python -m pytest -q desktop/tests
+      - run: python -m pytest -q ml/tests
       - run: cd context_builder && MODEL_CACHE=~/.cache/fastembed python -m pytest -q tests
 
   dashboard:

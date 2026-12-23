@@ -104,6 +104,7 @@ python3 learning_test.py               # labels 40 sessions and checks that your
 python3 activity_test.py               # side panel activities: Docs + Word = Writing, shopping, corrections
 python3 -m pytest desktop/tests        # the Mac helper
 cd backend && python3 -m pytest tests  # settings: refuses an example or short SECRET_KEY
+python3 -m pytest ml/tests             # your model file is never half-saved
 cd context_builder && pip install -r requirements.txt pytest && pytest
 ```
 

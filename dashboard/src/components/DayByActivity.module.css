@@ -1,0 +1,18 @@
+.card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; }
+.head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 4px; }
+.label { font-family: var(--font-mono); font-size: 9px; color: var(--text3); letter-spacing: 1.5px; }
+.sub { font-size: 12px; color: var(--text2); margin-top: 4px; }
+.date { background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text2); font-family: var(--font-mono); font-size: 11px; padding: 6px 8px; color-scheme: dark; }
+.row { display: grid; grid-template-columns: 150px 1fr 64px; align-items: center; gap: 12px; }
+.name { font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quiet { color: var(--text3); }
+.track { height: 8px; background: var(--bg3); border-radius: 99px; overflow: hidden; }
+.bar { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .3s; }
+.quietBar { background: var(--text3); opacity: .5; }
+.mins { font-family: var(--font-mono); font-size: 12px; color: var(--text2); text-align: right; }
+.empty, .hint { font-size: 12px; color: var(--text3); }
+.toggle { align-self: flex-start; background: none; border: 0; color: var(--accent); font-size: 12px; padding: 4px 0; cursor: pointer; }
+.session { border-top: 1px solid var(--border); padding-top: 8px; }
+.task { font-size: 13px; color: var(--text); display: flex; justify-content: space-between; }
+.task span, .parts { font-family: var(--font-mono); font-size: 11px; color: var(--text3); }
+.parts { margin-top: 3px; }

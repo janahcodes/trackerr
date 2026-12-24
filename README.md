@@ -63,6 +63,9 @@ The "not sure" cut-off is chosen by cross-validation on the training examples (n
 
 The dashboard's live feed still shows every event.
 
+## Your day by activity
+The Analytics page adds up your day from the side panel's activity lines: minutes of Writing, Reading, Shopping and so on, across every session that day, with each session broken down below. A page left open with no typing, scrolling or clicking counts as **Paused**, not as the activity, and a session stops counting when you stop it. Time the model was not sure about shows as **Not named yet**; naming those lines in the side panel teaches it.
+
 ## What it records
 Page addresses and titles, search queries, clicks, scrolling, and typing speed and counts. It does not record what you type into pages. Everything stays in the database on your computer. Avoid private browsing such as banking during a session: page titles can reveal a lot.
 

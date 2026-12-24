@@ -3,7 +3,9 @@
 Plays a focused session and a distracted one as a made-up user, then checks
 the scores and that private data stays private. Standard library only.
 """
+import atexit
 import json
+import os
 import time
 import urllib.error
 import urllib.request
@@ -25,11 +27,20 @@ def call(method, path, token=None, body=None):
         return error.code, None
 
 
+def remove_user(token, password):
+    """Test accounts are deleted when a test ends, so they do not pile up in your database."""
+    status, _ = call("POST", "/api/users/me/delete", token, {"password": password})
+    if status != 200:
+        print(f"note: a test account was not removed ({status})")
+
+
 def new_user():
-    name = f"test-{uuid.uuid4().hex[:8]}"
+    name, password = f"test-{uuid.uuid4().hex[:8]}", uuid.uuid4().hex
     status, user = call("POST", "/api/users/register", body={
-        "email": f"{name}@example.com", "username": name, "password": uuid.uuid4().hex})
+        "email": f"{name}@example.com", "username": name, "password": password})
     assert status == 200, f"register failed: {status}"
+    if not os.environ.get("KEEP_FOR_UI"):
+        atexit.register(remove_user, user["token"], password)
     return user["token"]
 
 

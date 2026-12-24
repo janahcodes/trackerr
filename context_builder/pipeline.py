@@ -497,12 +497,16 @@ def _normalize_event(e: dict) -> dict:
         "session_id": e.get("sessionId") or e.get("session_id"),
     }
 
-async def fetch_recent_events(session_id: str, limit: int = 2000) -> list[dict]:  # enough for the 60-minute window
+async def fetch_recent_events(session_id: str, limit: int = 2000, types: set[str] | None = None) -> list[dict]:
+    """The newest events of a session. 2000 is enough for the 60-minute window; types keeps only those kinds."""
+    params = {"session_id": session_id, "limit": limit}
+    if types:
+        params["types"] = sorted(types)
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
             resp = await client.get(
                 f"{BACKEND_DB_URL}/api/events/",
-                params={"session_id": session_id, "limit": limit},
+                params=params,
                 headers={"Authorization": f"Bearer {INTERNAL_TOKEN}"}
             )
             if resp.status_code == 200:

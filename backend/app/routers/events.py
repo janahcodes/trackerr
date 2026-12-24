@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, BackgroundTasks
+from fastapi import APIRouter, Depends, BackgroundTasks, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc
 from pydantic import BaseModel, Field
@@ -110,7 +110,8 @@ async def seen_apps(db: AsyncSession = Depends(get_db), current_user=Depends(get
 
 @router.get("")
 @router.get("/")   # redirect_slashes=False is set globally; accept both forms
-async def get_events(session_id: str | None = None, limit: int = 100, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
+async def get_events(session_id: str | None = None, limit: int = 100, types: list[str] | None = Query(None), db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
+    """Newest first. types: only these event types, for example without the heartbeats."""
     q = select(Event)
     # INTERNAL service callers (e.g. context-builder) skip user_id filter so they can
     # read events for any session they're asked to analyze.
@@ -118,6 +119,8 @@ async def get_events(session_id: str | None = None, limit: int = 100, db: AsyncS
         q = q.where(Event.user_id == current_user.id)
     if session_id:
         q = q.where(Event.session_id == session_id)
+    if types:
+        q = q.where(Event.event_type.in_(types))
     q = q.order_by(desc(Event.timestamp)).limit(limit)
     r = await db.execute(q)
     return [{"id": e.id, "sessionId": e.session_id, "eventType": e.event_type,

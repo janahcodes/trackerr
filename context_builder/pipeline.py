@@ -496,7 +496,7 @@ def _normalize_event(e: dict) -> dict:
         "session_id": e.get("sessionId") or e.get("session_id"),
     }
 
-async def fetch_recent_events(session_id: str, limit: int = 200) -> list[dict]:
+async def fetch_recent_events(session_id: str, limit: int = 2000) -> list[dict]:  # enough for the 60-minute window
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
             resp = await client.get(

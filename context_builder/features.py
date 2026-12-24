@@ -91,6 +91,7 @@ class ContextFeatureBuilder:
         domain_features = self._domain_features(recent)
         decay_features = self._temporal_decay_features(recent, now)
         task_cont = self._task_continuity(recent, task)
+        windows = self.window_features([e for e in ordered if self._is_activity(e)], now)
         desktop = self.desktop_features(ordered, now, preferences or {})
         state = self.state_features(ordered, now)
 
@@ -106,6 +107,7 @@ class ContextFeatureBuilder:
             **task_cont,
             **desktop,
             **state,
+            **windows,
         }
         # Idle comes from the system's own idle signal, however long ago it changed.
         features["is_idle"] = int(state["system_idle_s"] > 0)
@@ -135,6 +137,40 @@ class ContextFeatureBuilder:
         }
 
     # ── FEATURE GROUPS ──────────────────────────────────────────────────────
+
+    WINDOWS = {"1m": 60, "5m": 300, "15m": 900, "60m": 3600}
+    BIN_S = 30   # a 30-second slice with any action counts as active
+
+    def window_features(self, events: list[dict], now: datetime) -> dict:
+        """The same behaviour measured over the last 1, 5, 15 and 60 minutes, plus how the last
+        minute differs from the last 15. One window alone cannot tell a short check of the phone
+        from a slow drift away from the task; the personal model can learn from all of them.
+        Rates are divided by the time actually covered, so the first minutes of a session are not diluted."""
+        out = {}
+        times = [(self._get_ts(e), e) for e in events]
+        first = min((t for t, _ in times), default=now)
+        for name, secs in self.WINDOWS.items():
+            start = now - timedelta(seconds=secs)
+            span_s = max(self.BIN_S, min(secs, (now - first).total_seconds()))
+            mins = span_s / 60
+            inside = [e for t, e in times if t >= start]
+            kinds = [e["event_type"] for e in inside]
+            domains = [self._extract_domain(self._effective_url(e)) for e in inside if self._effective_url(e)]
+            keys = sum((e.get("data") or {}).get("keystrokeCount", 0) for e in inside if e["event_type"] == "TYPING_STOPPED")
+            bins = {int((now - t).total_seconds() // self.BIN_S) for t, _ in times if t >= start}
+            out.update({
+                f"events_per_min_{name}": len(inside) / mins,
+                f"tab_switches_per_min_{name}": sum(k in ("TAB_SWITCHED", "TAB_CREATED") for k in kinds) / mins,
+                f"url_changes_per_min_{name}": kinds.count("URL_CHANGED") / mins,
+                f"keystrokes_per_min_{name}": keys / mins,
+                f"clicks_per_min_{name}": kinds.count("CLICK") / mins,
+                f"active_share_{name}": min(1.0, len(bins) / max(1, round(span_s / self.BIN_S))),
+                f"unique_domains_{name}": len(set(domains)),
+                f"domain_switches_{name}": sum(1 for a, b in zip(domains, domains[1:]) if a != b),
+            })
+        for k in ("tab_switches_per_min", "keystrokes_per_min", "active_share", "events_per_min"):
+            out[f"{k}_change"] = out[f"{k}_1m"] - out[f"{k}_15m"]
+        return out
 
     def _time_features(self, events: list[dict], now: datetime) -> dict:
         if not events:

@@ -68,12 +68,20 @@ Page addresses and titles, search queries, clicks, scrolling, and typing speed a
 
 ## Tests
 ```bash
+./test.sh       # every test; the end-to-end ones also run when Trackerr is running (./start.sh)
+```
+
+Or one at a time:
+```bash
 cd tests && python3 smoke_test.py      # with Trackerr running: browser and desktop sessions, privacy
 python3 learning_test.py               # labels 40 sessions and checks that your own model takes over
 python3 activity_test.py               # side panel activities: Docs + Word = Writing, shopping, corrections
-python3 -m pytest desktop/tests    # the Mac helper
+python3 -m pytest desktop/tests        # the Mac helper
+cd backend && python3 -m pytest tests  # settings: refuses an example or short SECRET_KEY
 cd context_builder && pip install -r requirements.txt pytest && pytest
 ```
+
+The same tests run on GitHub Actions for every pull request (`.github/workflows/tests.yml`): unit tests, a dashboard build, and the end-to-end tests against a fresh copy started with random secrets. The backend will not start with a missing, example or short `SECRET_KEY`; `./start.sh` creates a random one.
 
 ## Next
 Connect the new extension, richer behaviour signals, a model trained on real sessions, and clearer reasons for each score.

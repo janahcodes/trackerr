@@ -495,7 +495,7 @@ async function startSession(payload) {
     const res = await fetch(`${BACKEND}/api/sessions/start`, {
       method:'POST',
       headers:{'Content-Type':'application/json','Authorization':`Bearer ${authToken}`},
-      body: JSON.stringify({ task:payload.task||'', description:payload.description||'' })
+      body: JSON.stringify({ task:payload.task||'', description:payload.description||'', at:Date.now() })
     });
     const data = await res.json();
     sessionId = data.sessionId; sessionActive = true;

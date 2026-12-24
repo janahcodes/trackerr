@@ -89,7 +89,7 @@ export const useSessionStore = create((set, get) => ({
   },
 
   startSession: async (task, description = '') => {
-    const data = await apiFetch('/sessions/start', { method: 'POST', body: JSON.stringify({ task, description }) })
+    const data = await apiFetch('/sessions/start', { method: 'POST', body: JSON.stringify({ task, description, at: Date.now() }) })
     // Clear focusState so the previous session's score doesn't bleed into the new session
     set({ activeSession: data, liveEvents: [], focusState: null })
     // Notify the extension immediately with the task name so the sidepanel updates

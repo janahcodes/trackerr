@@ -14,7 +14,7 @@ RUN pip install --no-cache-dir \
     lightgbm==4.5.0 \
     scikit-learn==1.5.2
 
-COPY lightgbm_service.py safe_file.py ./
+COPY lightgbm_service.py safe_file.py take_turns.py ./
 
 RUN mkdir -p models
 

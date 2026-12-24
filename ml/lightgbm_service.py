@@ -17,6 +17,7 @@ from datetime import datetime
 from typing import Optional
 
 import safe_file
+import take_turns
 
 logger = logging.getLogger(__name__)
 app = FastAPI(title="Trackerr LightGBM Service")
@@ -283,6 +284,10 @@ def _balanced_accuracy(truth, pred) -> float:
 
 @app.post("/train_user")
 def train_user(req: UserTrainRequest):
+    return take_turns.newest_wins(req.userId, len(req.samples), lambda: status(req.userId), lambda: _train_user(req))
+
+
+def _train_user(req: UserTrainRequest) -> dict:
     """Train one person's model and test it fairly against the starter rules (4-fold cross-validation)."""
     import pickle
     from sklearn.model_selection import StratifiedKFold

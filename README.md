@@ -105,7 +105,7 @@ python3 session_time_test.py           # a closed lid or a forgotten session is 
 python3 activity_test.py               # side panel activities: Docs + Word = Writing, shopping, corrections
 python3 -m pytest desktop/tests        # the Mac helper
 cd backend && python3 -m pytest tests  # settings: refuses an example or short SECRET_KEY
-python3 -m pytest ml/tests             # your model file is never half-saved
+python3 -m pytest ml/tests             # your model file is never half-saved, and a slow older training never replaces a newer one
 cd context_builder && pip install -r requirements.txt pytest && pytest
 ```
 

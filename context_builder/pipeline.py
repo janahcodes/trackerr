@@ -9,6 +9,8 @@ Layer 4: LLM Reasoning (Llama 3.1 8B via vLLM)
 Fusion: weighted combination → final distraction score
 """
 import asyncio
+
+import steady
 import httpx
 import logging
 import json
@@ -109,6 +111,11 @@ async def run_pipeline(session_id: str, user_id: str, latest_data: dict) -> dict
             reasons = ", ".join(model_out.get("reasons") or []) or "your past labels"
             llm_data = {**llm_data, "intent": "distracted" if is_distracted else "focused",
                         "explanation": f"Your model, based mostly on: {reasons}"}
+        # Steadier: smooth over the last minute and switch "distracted" on and off at two levels.
+        raw_score = final_score
+        final_score, is_distracted = steady.update(
+            session_id, raw_score, datetime.now(timezone.utc).timestamp(),
+            0.5 if model_out["source"] == "personal" else DISTRACTION_THRESHOLD)
         focus_score = 1.0 - final_score
 
         result = {
@@ -116,6 +123,7 @@ async def run_pipeline(session_id: str, user_id: str, latest_data: dict) -> dict
             "userId": user_id,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "finalScore": round(final_score, 4),
+            "rawScore": round(raw_score, 4),
             "focusScore": round(focus_score, 4),
             "isDistracted": is_distracted,
             "lightgbmScore": round(lgbm_score, 4),
@@ -185,8 +193,8 @@ def _heuristic_score(features: dict) -> float:
     """Fallback rule-based score when LightGBM isn't running."""
     score = 0.0
     score += min(0.30, features.get("tab_switches_per_min", 0) * 0.10)
-    score += features.get("distraction_domain_ratio", 0) * 0.30
-    score += (1.0 - features.get("productive_domain_ratio", 0)) * 0.06
+    score += features.get("off_task_page_ratio", 0) * 0.30
+    score += (1.0 - features.get("on_task_page_ratio", 0)) * 0.06
     score += features.get("is_idle", 0) * 0.18
     # Task continuity is the primary task-relevance signal — weight heavily
     score += (1.0 - features.get("task_continuity_score", 0.5)) * 0.28
@@ -371,8 +379,9 @@ def _rule_based_intent(features: dict, task: str) -> dict:
     A neutral or even "productive" domain is still a distraction if it has nothing
     to do with the stated task. Search queries and page titles are the ground truth.
     """
-    distraction_ratio = features.get("distraction_domain_ratio", 0)
-    productive_ratio  = features.get("productive_domain_ratio", 0)
+    # Share of recent pages the text model finds unrelated / related to the task (no site lists).
+    distraction_ratio = features.get("off_task_page_ratio", 0)
+    productive_ratio  = features.get("on_task_page_ratio", 0)
     typing_rate       = features.get("typing_rate", 0)
     task_cont         = features.get("task_continuity_score", 0.5)
     off_task_s        = features.get("off_task_searches", 0)
@@ -394,7 +403,7 @@ def _rule_based_intent(features: dict, task: str) -> dict:
     if distraction_ratio > 0.5:
         pct = int(distraction_ratio * 100)
         return {"intent": "browsing",
-                "explanation": f"{pct}% of recent browsing is on entertainment/social sites",
+                "explanation": f"{pct}% of recent pages look unrelated to your task",
                 "confidence": 0.85, "task_alignment": 0.10}
 
     # ── Off-task searches: explicit intent signal — check before idle gate too ─
@@ -425,7 +434,7 @@ def _rule_based_intent(features: dict, task: str) -> dict:
         # Typing on a distraction domain → still browsing
         if distraction_ratio > 0.4:
             return {"intent": "browsing",
-                    "explanation": "Typing, but primarily on entertainment/social sites",
+                    "explanation": "Typing, but mostly on pages unrelated to your task",
                     "confidence": 0.70, "task_alignment": 0.15}
         if task_cont >= 0.3 or productive_ratio > 0.3 or not has_task:
             explanation = "Actively typing" + (" on task-related content" if task_cont > 0.4 else "")
@@ -450,7 +459,7 @@ def _rule_based_intent(features: dict, task: str) -> dict:
 
     # ── Productive domains + engagement + some task alignment ────────────────
     if productive_ratio > 0.3 and engagement > 0.1:
-        return {"intent": "working", "explanation": "Engaged with productive tools",
+        return {"intent": "working", "explanation": "Engaged with pages that match your task",
                 "confidence": 0.65, "task_alignment": max(0.5, task_cont)}
 
     # ── Task continuity: pages and searches align with stated task ────────────
@@ -461,7 +470,7 @@ def _rule_based_intent(features: dict, task: str) -> dict:
 
     # ── Some distraction domains but not dominant ─────────────────────────────
     if distraction_ratio > 0.2:
-        return {"intent": "browsing", "explanation": "Some time on off-task sites",
+        return {"intent": "browsing", "explanation": "Some pages look unrelated to your task",
                 "confidence": 0.58, "task_alignment": 0.30}
 
     # ── Moderate activity, low signals both ways ──────────────────────────────
@@ -550,7 +559,7 @@ async def persist_focus_state(result: dict):
 
 def get_top_features(features: dict) -> dict:
     important = [
-        "tab_switches_per_min", "distraction_domain_ratio", "productive_domain_ratio",
+        "tab_switches_per_min", "off_task_page_ratio", "on_task_page_ratio",
         "typing_rate", "is_idle", "task_continuity_score", "off_task_searches",
         "engagement_score", "decayed_activity_score"
     ]

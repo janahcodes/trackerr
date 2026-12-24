@@ -78,7 +78,7 @@ DEFAULT_FEATURES = [
     "searches_per_min", "engagement_score",
     "is_idle", "idle_state_changes", "extended_idle_count",
     "window_blur_count", "avg_event_gap_s", "max_event_gap_s",
-    "unique_domains", "productive_domain_ratio", "distraction_domain_ratio",
+    "unique_domains", "on_task_page_ratio", "off_task_page_ratio", "task_match_mean",
     "domain_switches",
     "decayed_activity_score",
     "task_continuity_score", "titles_matching_task",
@@ -126,8 +126,8 @@ def _heuristic(f: dict) -> float:
         return max(0.0, min(1.0, score * multiplier))
     score = 0.0
     score += min(0.30, f.get("tab_switches_per_min", 0) * 0.10)
-    score += f.get("distraction_domain_ratio", 0) * 0.35
-    score += (1.0 - f.get("productive_domain_ratio", 0)) * 0.10
+    score += f.get("off_task_page_ratio", 0) * 0.35
+    score += (1.0 - f.get("on_task_page_ratio", 0)) * 0.10
     score += f.get("is_idle", 0) * 0.20
     score += (1.0 - f.get("task_continuity_score", 0.5)) * 0.15
     score -= f.get("typing_rate", 0) * 0.10
@@ -196,14 +196,16 @@ def train(req: TrainRequest):
 USER_DIR = "models/users"
 MIN_LABELS = 30      # fewer than this is too little to learn from or to test fairly
 MIN_PER_CLASS = 5    # needs examples of both focused and distracted
-# Left out of personal models because they come from hand-made site lists, not from the person.
-NOT_LEARNED = {"productive_domain_ratio", "distraction_domain_ratio", "distraction_sensitivity_multiplier"}
+# Left out of personal models: a setting, not behaviour.
+NOT_LEARNED = {"distraction_sensitivity_multiplier"}
 READABLE = {
     "domain_learned_rate": "the site you were on", "activity_learned_rate": "what you were doing", "app_learned_rate": "the app you were in",
     "system_idle_s": "time without keyboard or mouse", "desktop_idle_s": "time without keyboard or mouse",
     "tab_switches_per_min": "switching tabs", "typing_rate": "typing", "keystroke_count": "typing",
     "outside_chrome_s": "time outside Chrome", "media_playing": "playing media",
-    "task_continuity_score": "how well pages match your task", "engagement_score": "scrolling and clicking",
+    "task_continuity_score": "how well pages match your task",
+    "off_task_page_ratio": "pages unrelated to your task", "on_task_page_ratio": "pages that match your task",
+    "task_match_mean": "how well pages match your task", "engagement_score": "scrolling and clicking",
     "desktop_work_app": "one of your work apps", "desktop_distraction_app": "one of your distraction apps",
     "hour_of_day": "the time of day", "unique_domains": "how many sites you visited",
     "decayed_activity_score": "how active you were just now", "time_since_first_event_s": "how long you had been going",

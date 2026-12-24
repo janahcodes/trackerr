@@ -44,7 +44,7 @@ Context: {text}
 Current domain: {meta.get('currentDomain', '?')}
 Tab switches/min: {features.get('tab_switches_per_min', 0):.2f}
 Typing rate: {features.get('typing_rate', 0):.2f}
-Distraction domain ratio: {features.get('distraction_domain_ratio', 0):.2f}
+Pages unrelated to the task: {features.get('off_task_page_ratio', 0):.2f}
 
 Classify focus state."""
 

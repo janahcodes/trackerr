@@ -120,6 +120,9 @@ async def get_focus(session_id: str, db: AsyncSession = Depends(get_db), current
         "embeddingAlignment": fs.embedding_alignment,
         "timestamp": fs.timestamp.isoformat() if fs.timestamp else None,
         "model": (fs.context_snapshot or {}).get("model", "starter"),
+        # This moment judged on its own, before smoothing over the last minute.
+        "rawFocusScore": 1 - (fs.context_snapshot or {}).get("rawScore", fs.final_score or 0),
+        "rawIsDistracted": (fs.context_snapshot or {}).get("rawDistracted", fs.is_distracted),
     }
 
 @router.patch("/{session_id}/notes")

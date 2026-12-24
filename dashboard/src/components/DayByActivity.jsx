@@ -6,7 +6,7 @@ const today = () => {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
-const fmt = (m) => (m >= 60 ? `${Math.floor(m / 60)}h ${Math.round(m % 60)}m` : `${Math.round(m)}m`)
+const fmt = (m) => (m >= 60 ? `${Math.floor(m / 60)}h ${Math.round(m % 60)}m` : m > 0 && m < 1 ? '<1m' : `${Math.round(m)}m`)
 const QUIET = new Set(['Away', 'Not named yet', 'Outside Chrome', 'Paused'])
 
 export default function DayByActivity() {

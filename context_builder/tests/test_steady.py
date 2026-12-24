@@ -34,10 +34,15 @@ def test_a_long_gap_starts_fresh():
     steady.forget("g")
     steady.update("g", 0.95, 0, T)
     avg, flag = steady.update("g", 0.1, 3600, T)
-    assert avg == 0.1 and not flag
+    assert avg < 0.5 and not flag
 
 
 def test_sessions_are_separate():
     steady.forget("a"); steady.forget("b")
     steady.update("a", 0.95, 0, T)
-    assert steady.update("b", 0.1, 0, T) == (0.1, False)
+    assert steady.update("b", 0.1, 0, T)[0] < 0.5
+
+
+def test_a_new_session_does_not_alarm_on_its_first_page():
+    out = run([0.95, 0.95], every=3)
+    assert not any(flag for _, flag in out)

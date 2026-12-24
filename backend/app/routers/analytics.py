@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, desc
+from sqlalchemy import Integer, desc, func, select
 from datetime import datetime, timezone, timedelta
 from app.database import get_db
 from app.models import Session, Event, FocusState
 from app.core.auth import get_current_user
+from app.core.insights import compare_weeks, distraction_kinds
 
 router = APIRouter()
 
@@ -42,10 +43,11 @@ async def top_sites(days: int = Query(7), limit: int = 10, db: AsyncSession = De
     return [{"domain": row.domain, "eventCount": row.count} for row in r.all()]
 
 @router.get("/daily-trend")
-async def daily_trend(days: int = Query(14), db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
+async def daily_trend(days: int = Query(14), offset_min: int = Query(0, ge=-840, le=840), db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
+    """offset_min: JavaScript's getTimezoneOffset(), so days are your local days, not UTC days."""
     since = datetime.utcnow() - timedelta(days=days)
     r = await db.execute(select(
-        func.date_trunc('day', Session.started_at).label("day"),
+        func.date_trunc('day', Session.started_at - timedelta(minutes=offset_min)).label("day"),
         func.count(Session.id).label("sessions"),
         func.avg(Session.focus_score_avg).label("avg_focus"),
         func.coalesce(func.sum(func.extract('epoch', Session.ended_at - Session.started_at)), 0).label("focus_secs"),
@@ -58,10 +60,41 @@ async def daily_trend(days: int = Query(14), db: AsyncSession = Depends(get_db),
     } for row in r.all()]
 
 @router.get("/distraction-patterns")
-async def distraction_patterns(days: int = Query(14), db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
+async def distraction_patterns(days: int = Query(7), offset_min: int = Query(0, ge=-840, le=840), db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
     since = datetime.utcnow() - timedelta(days=days)
-    r = await db.execute(select(func.extract('hour', FocusState.timestamp).label("hour"), func.count(FocusState.id).label("count")).join(Session, FocusState.session_id == Session.id).where(Session.user_id == current_user.id, FocusState.is_distracted == True, FocusState.timestamp >= since).group_by("hour").order_by("hour"))
+    local_hour = func.extract('hour', FocusState.timestamp - timedelta(minutes=offset_min))
+    r = await db.execute(select(local_hour.label("hour"), func.count(FocusState.id).label("count")).join(Session, FocusState.session_id == Session.id).where(Session.user_id == current_user.id, FocusState.is_distracted == True, FocusState.timestamp >= since).group_by("hour").order_by("hour"))
     return {"byHour": [{"hour": int(row.hour), "count": row.count} for row in r.all()]}
+
+
+@router.get("/distraction-kinds")
+async def kinds(days: int = Query(7, ge=1, le=90), db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
+    """What pulls you away: share of distracted scores by activity, app or site."""
+    since = datetime.utcnow() - timedelta(days=days)
+    r = await db.execute(select(FocusState.context_snapshot, FocusState.is_distracted)
+                         .where(FocusState.user_id == current_user.id, FocusState.timestamp >= since))
+    return distraction_kinds([(snap, bool(d)) for snap, d in r.all()])
+
+
+async def _week(db, user_id, start, end):
+    sessions = await db.execute(select(func.count(Session.id), func.coalesce(func.sum(func.extract('epoch', Session.ended_at - Session.started_at)), 0))
+                                .where(Session.user_id == user_id, Session.started_at >= start, Session.started_at < end))
+    n, secs = sessions.one()
+    states = await db.execute(select(func.avg(FocusState.focus_score), func.avg(func.cast(FocusState.is_distracted, Integer)))
+                              .where(FocusState.user_id == user_id, FocusState.timestamp >= start, FocusState.timestamp < end))
+    focus, distracted = states.one()
+    return {"sessions": n or 0, "minutes": round(float(secs or 0) / 60, 1),
+            "avgFocus": round(float(focus), 3) if focus is not None else None,
+            "distractedShare": round(float(distracted), 3) if distracted is not None else None}
+
+
+@router.get("/weekly")
+async def weekly(db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
+    """The last 7 days against the 7 before."""
+    now = datetime.utcnow()
+    return compare_weeks(await _week(db, current_user.id, now - timedelta(days=7), now),
+                         await _week(db, current_user.id, now - timedelta(days=14), now - timedelta(days=7)))
+
 
 @router.get("/focus-timeline/{session_id}")
 async def focus_timeline(session_id: str, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):

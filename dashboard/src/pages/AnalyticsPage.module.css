@@ -88,3 +88,16 @@
 .siteBarFill { height: 100%; border-radius: 3px; transition: width 0.6s ease; }
 
 .siteCount { font-family: var(--font-mono); font-size: 10px; color: var(--text3); min-width: 30px; text-align: right; }
+
+.weekGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; }
+.weekGrid > div { display: flex; flex-direction: column; gap: 3px; }
+.weekVal { font-family: var(--font-mono); font-size: 22px; font-weight: 700; color: var(--accent); }
+.weekName { font-size: 12px; color: var(--text2); }
+.changeGood, .changeBad, .changeFlat { font-family: var(--font-mono); font-size: 10px; }
+.changeGood { color: #00ff88; } .changeBad { color: #ff3366; } .changeFlat { color: var(--text3); }
+.kindRow { display: grid; grid-template-columns: 150px 1fr 44px; gap: 12px; align-items: center; margin-bottom: 9px; }
+.kindName { font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kindTrack { height: 8px; background: var(--bg3); border-radius: 99px; overflow: hidden; }
+.kindBar { display: block; height: 100%; background: #ff3366; opacity: .75; border-radius: 99px; }
+.kindPct { font-family: var(--font-mono); font-size: 12px; color: var(--text2); text-align: right; }
+.kindNote { font-size: 11px; color: var(--text3); margin-top: 6px; }

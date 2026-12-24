@@ -104,6 +104,10 @@ def main():
     outside = jana_session(token)
     idle = idle_session(token)
 
+    # Each check judges one moment, so it reads the score before smoothing (the alarm, which
+    # needs about a minute off task, is tested in context_builder/tests/test_steady.py).
+    for r in (focused, distracted, notes, gone, phone_app, idle):
+        r["focusScore"], r["isDistracted"] = r["rawFocusScore"], r["rawIsDistracted"]
     for label, r in [("focused", focused), ("distracted", distracted),
                      ("work, then drift", drifted), ("drift, then work", returned),
                      ("working in Notes", notes), ("away from the Mac", gone), ("in Messages", phone_app),

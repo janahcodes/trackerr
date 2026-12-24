@@ -74,6 +74,10 @@ The "not sure" cut-off is chosen by cross-validation on the training examples (n
 
 The dashboard's live feed still shows every event.
 
+## This week, and what pulls you away
+
+The Analytics page compares the last 7 days with the 7 before (average focus, time in sessions, sessions, share of time distracted), and shows **what pulls you away**: the share of distracted moments by what you were doing, using the side panel's activity names (Shopping, Social media) or the app outside Chrome. All charts group by your local day and hour (they used to use UTC days, so an evening session landed on tomorrow).
+
 ## Your day by activity
 The Analytics page adds up your day from the side panel's activity lines: minutes of Writing, Reading, Shopping and so on, across every session that day, with each session broken down below. A page left open with no typing, scrolling or clicking counts as **Paused**, not as the activity, and a session stops counting when you stop it. Time the model was not sure about shows as **Not named yet**; naming those lines in the side panel teaches it.
 

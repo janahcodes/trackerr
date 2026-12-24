@@ -11,6 +11,7 @@ Fusion: weighted combination → final distraction score
 import asyncio
 
 import steady
+import task_match
 import httpx
 import logging
 import json
@@ -77,7 +78,7 @@ async def run_pipeline(session_id: str, user_id: str, latest_data: dict) -> dict
         # ── Step 3: Parallel model execution ────────────────────────────────
         lgbm_result, embed_result, llm_result = await asyncio.gather(
             run_lightgbm(features, user_id, context.get("metadata", {})),
-            run_embedding_similarity(text, task),
+            run_embedding_similarity(text, task, features),
             run_llm_reasoning(text, task, features, preferences),
             return_exceptions=True
         )
@@ -112,7 +113,7 @@ async def run_pipeline(session_id: str, user_id: str, latest_data: dict) -> dict
             llm_data = {**llm_data, "intent": "distracted" if is_distracted else "focused",
                         "explanation": f"Your model, based mostly on: {reasons}"}
         # Steadier: smooth over the last minute and switch "distracted" on and off at two levels.
-        raw_score = final_score
+        raw_score, raw_distracted = final_score, is_distracted    # this moment on its own
         final_score, is_distracted = steady.update(
             session_id, raw_score, datetime.now(timezone.utc).timestamp(),
             0.5 if model_out["source"] == "personal" else DISTRACTION_THRESHOLD)
@@ -143,6 +144,8 @@ async def run_pipeline(session_id: str, user_id: str, latest_data: dict) -> dict
                 "app": features.get("desktop_app_name", ""),
                 "activity": activity,
                 "starterDistracted": starter_distracted,
+                "rawScore": round(raw_score, 4),          # before smoothing
+                "rawDistracted": raw_distracted,
                 "model": model_out["source"],
             }
         }
@@ -206,35 +209,24 @@ def _heuristic_score(features: dict) -> float:
 
 
 # ── LAYER 3: Embeddings ──────────────────────────────────────────────────────
-async def run_embedding_similarity(activity_text: str, task: str) -> float:
-    """
-    Calls embedding service (BGE-large-en-v1.5).
-    Returns cosine similarity [0, 1] between current activity and task.
-    High similarity = focused, low = distracted.
-    """
+async def run_embedding_similarity(activity_text: str, task: str, features: dict | None = None) -> float:
+    """How well the current activity matches the task, 0 to 1 (high = focused).
+    Uses the optional large embedding service when it runs; otherwise the small local text model's
+    page match (task_match.py), centred on its measured cut-off between on and off task."""
     if not task:
         return 0.5
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.post(f"{EMBEDDING_URL}/similarity", json={
-                "text_a": task,
-                "text_b": activity_text
-            })
+            resp = await client.post(f"{EMBEDDING_URL}/similarity", json={"text_a": task, "text_b": activity_text})
             resp.raise_for_status()
             return float(resp.json()["similarity"])
     except Exception as e:
         logger.debug(f"Embedding service unavailable: {e}")
-        return _keyword_similarity(activity_text, task)
-
-
-def _keyword_similarity(text: str, task: str) -> float:
-    """Fallback keyword-based similarity."""
-    task_words = set(task.lower().split())
-    text_words = set(text.lower().split())
-    if not task_words:
-        return 0.5
-    overlap = len(task_words & text_words)
-    return min(1.0, overlap / len(task_words))
+    sim = (features or {}).get("task_match_mean")
+    if sim is None or not (features or {}).get("on_task_page_ratio", 0) + (features or {}).get("off_task_page_ratio", 0):
+        return 0.5   # no pages to judge
+    # The activity text starts with the task itself, so comparing words with it always looked on task.
+    return 1 / (1 + math.exp(-(sim - task_match.CUT) / 0.05))
 
 
 # ── LAYER 4: LLM Reasoning ───────────────────────────────────────────────────

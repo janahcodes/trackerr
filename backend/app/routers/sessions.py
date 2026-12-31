@@ -7,24 +7,31 @@ from typing import Optional, Any
 from app.database import get_db
 from app.models import Session, FocusState, Event
 from app.core.auth import get_current_user
+from app.core.session_time import asleep_per_session, end_time, start_time
 
 router = APIRouter()
 
 ZOMBIE_AFTER = timedelta(hours=12)  # any "active" session older than this is treated as abandoned
+
+async def _close(db: AsyncSession, s: Session, forgotten: bool = False):
+    """End a session that is still active. Stopping one twice does not move its end."""
+    if s.is_active or s.ended_at is None:
+        last = await db.scalar(select(func.max(Event.timestamp)).where(Event.session_id == s.id))
+        s.ended_at = end_time(datetime.utcnow(), s.started_at, last, forgotten)
+    s.is_active = False
+    s.focus_score_avg = await db.scalar(select(func.avg(FocusState.focus_score)).where(FocusState.session_id == s.id))
 
 async def _autoclose_zombies(db: AsyncSession, user_id: str):
     """Close any session marked active that's been running suspiciously long."""
     # `started_at` column is timezone-naive (`DateTime` not `DateTime(timezone=True)`),
     # so cutoff must also be naive UTC to make the comparison work in Postgres.
     cutoff = datetime.utcnow() - ZOMBIE_AFTER
-    now = datetime.utcnow()
     try:
         r = await db.execute(select(Session).where(
             Session.user_id == user_id, Session.is_active == True, Session.started_at < cutoff
         ))
         for s in r.scalars().all():
-            s.is_active = False
-            s.ended_at = now
+            await _close(db, s, forgotten=True)
     except Exception:
         # Never let cleanup break the actual request
         pass
@@ -32,15 +39,15 @@ async def _autoclose_zombies(db: AsyncSession, user_id: str):
 class StartReq(BaseModel):
     task: str = ""
     description: str = ""
+    at: int | None = None   # the browser's clock in milliseconds, the same clock its events use
 
 @router.post("/start")
 async def start_session(body: StartReq, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
-    now = datetime.utcnow()
     r = await db.execute(select(Session).where(Session.user_id == current_user.id, Session.is_active == True))
     for old in r.scalars().all():
-        old.is_active = False
-        old.ended_at = now
-    s = Session(user_id=current_user.id, task=body.task or "Focus Session", description=body.description, is_active=True, started_at=now)
+        await _close(db, old, forgotten=True)
+    s = Session(user_id=current_user.id, task=body.task or "Focus Session", description=body.description, is_active=True,
+                started_at=start_time(datetime.utcnow(), body.at))
     db.add(s)
     await db.flush()
     # Explicit Z suffix so the browser parses it as UTC, otherwise it'll be read as local time
@@ -51,23 +58,16 @@ async def stop_session(session_id: str, db: AsyncSession = Depends(get_db), curr
     r = await db.execute(select(Session).where(Session.id == session_id, Session.user_id == current_user.id))
     s = r.scalar_one_or_none()
     if not s: raise HTTPException(404, "Not found")
-    s.is_active = False
-    s.ended_at = datetime.utcnow()
-    r2 = await db.execute(select(func.avg(FocusState.focus_score)).where(FocusState.session_id == session_id))
-    s.focus_score_avg = r2.scalar()
+    await _close(db, s)
     return {"ok": True}
 
 @router.post("/stop-all")
 async def stop_all_active(db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
     """Stop every still-active session for this user. Useful for cleaning up zombies."""
     r = await db.execute(select(Session).where(Session.user_id == current_user.id, Session.is_active == True))
-    now = datetime.utcnow()
     stopped = 0
     for s in r.scalars().all():
-        s.is_active = False
-        s.ended_at = now
-        r2 = await db.execute(select(func.avg(FocusState.focus_score)).where(FocusState.session_id == s.id))
-        s.focus_score_avg = r2.scalar()
+        await _close(db, s, forgotten=True)
         stopped += 1
     return {"ok": True, "stopped": stopped}
 
@@ -76,18 +76,27 @@ async def get_active(db: AsyncSession = Depends(get_db), current_user=Depends(ge
     await _autoclose_zombies(db, current_user.id)
     r = await db.execute(select(Session).where(Session.user_id == current_user.id, Session.is_active == True).order_by(desc(Session.started_at)))
     s = r.scalars().first()
-    return await _ser_with_count(db, s) if s else None
+    return await _ser_with_count(db, s, await _asleep(db, [s])) if s else None
 
 @router.get("")
 async def list_sessions(limit: int = 20, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
     await _autoclose_zombies(db, current_user.id)
     r = await db.execute(select(Session).where(Session.user_id == current_user.id).order_by(desc(Session.started_at)).limit(limit))
-    return [await _ser_with_count(db, s) for s in r.scalars().all()]
+    sessions = r.scalars().all()
+    asleep = await _asleep(db, sessions)
+    return [await _ser_with_count(db, s, asleep) for s in sessions]
 
-async def _ser_with_count(db: AsyncSession, s: Session) -> dict:
+async def _asleep(db: AsyncSession, sessions: list[Session]) -> dict:
+    """Seconds asleep per session, only for sessions with any. All of them belong to one user."""
+    if not sessions:
+        return {}
+    q = asleep_per_session(sessions[0].user_id, datetime.utcnow(), [s.id for s in sessions])
+    return {sid: float(seconds) for sid, seconds in (await db.execute(select(q.c.session_id, q.c.seconds))).all()}
+
+async def _ser_with_count(db: AsyncSession, s: Session, asleep: dict) -> dict:
     """Like _ser but ensures totalEvents reflects the actual events table (in case the
     counter was never updated, e.g. for older zombie sessions)."""
-    base = _ser(s)
+    base = _ser(s, asleep)
     if not (s.total_events and s.total_events > 0):
         c = await db.execute(select(func.count(Event.id)).where(Event.session_id == s.id))
         base["totalEvents"] = int(c.scalar() or 0)
@@ -102,7 +111,7 @@ async def get_session(session_id: str, db: AsyncSession = Depends(get_db), curre
     r = await db.execute(q)
     s = r.scalar_one_or_none()
     if not s: raise HTTPException(404, "Not found")
-    return _ser(s)
+    return _ser(s, await _asleep(db, [s]))
 
 @router.get("/{session_id}/focus")
 async def get_focus(session_id: str, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
@@ -173,7 +182,7 @@ def _utc_iso(dt):
     if dt.tzinfo is None: dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
-def _ser(s: Session) -> dict:
+def _ser(s: Session, asleep: dict) -> dict:
     now = datetime.utcnow()
     started_naive = s.started_at
     ended_naive = s.ended_at
@@ -185,6 +194,8 @@ def _ser(s: Session) -> dict:
         int((ended_naive - started_naive).total_seconds()) if started_naive and ended_naive
         else (int((now - started_naive).total_seconds()) if started_naive and s.is_active else None)
     )
+    if dur is not None:
+        dur = max(0, int(dur - asleep.get(s.id, 0)))   # time asleep is not session time
     return {
         "id": s.id, "sessionId": s.id, "task": s.task, "description": s.description,
         "isActive": s.is_active,

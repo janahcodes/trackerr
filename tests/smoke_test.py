@@ -44,6 +44,11 @@ def new_user():
     return user["token"]
 
 
+def beats(from_min, to_min=0):
+    """The extension checks in every 5 seconds while the computer is awake: (milliseconds from now, type, data)."""
+    return [(-t * 1000, "HEARTBEAT", {"windowFocused": True}) for t in range(int(from_min * 60), int(to_min * 60) - 1, -5)]
+
+
 def play(token, task, steps):
     """Send events ending now, two seconds apart, and return (session id, focus result)."""
     _, session = call("POST", "/api/sessions/start", token, {"task": task})

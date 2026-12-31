@@ -16,6 +16,9 @@ import json
 from datetime import datetime
 from typing import Optional
 
+import safe_file
+import take_turns
+
 logger = logging.getLogger(__name__)
 app = FastAPI(title="Trackerr LightGBM Service")
 
@@ -281,6 +284,10 @@ def _balanced_accuracy(truth, pred) -> float:
 
 @app.post("/train_user")
 def train_user(req: UserTrainRequest):
+    return take_turns.newest_wins(req.userId, len(req.samples), lambda: status(req.userId), lambda: _train_user(req))
+
+
+def _train_user(req: UserTrainRequest) -> dict:
     """Train one person's model and test it fairly against the starter rules (4-fold cross-validation)."""
     import pickle
     from sklearn.model_selection import StratifiedKFold
@@ -294,7 +301,7 @@ def train_user(req: UserTrainRequest):
     os.makedirs(USER_DIR, exist_ok=True)
     if not LGB_AVAILABLE or len(samples) < MIN_LABELS or min(distracted, focused) < MIN_PER_CLASS:
         status["reason"] = "collecting labels"
-        json.dump(status, open(meta, "w"))
+        safe_file.save(meta, lambda f: f.write(json.dumps(status).encode()))
         return status
 
     order = sorted({k for s in samples for k in s.features} - NOT_LEARNED) + ["domain_learned_rate", "app_learned_rate", "activity_learned_rate"]
@@ -315,10 +322,10 @@ def train_user(req: UserTrainRequest):
     status["reason"] = "your model is better" if status["active"] else "starter rules are still better"
 
     m, rates = _fit(samples, order)
-    pickle.dump({"model": m, "rates": rates, "order": order}, open(pkl, "wb"))
+    safe_file.save(pkl, lambda f: pickle.dump({"model": m, "rates": rates, "order": order}, f))
     status["topFeatures"] = [READABLE.get(k, k) for k, _ in
                              sorted(zip(order, m.feature_importances_.tolist()), key=lambda x: -x[1])[:5]]
-    json.dump(status, open(meta, "w"))
+    safe_file.save(meta, lambda f: f.write(json.dumps(status).encode()))
     _personal.pop(req.userId, None)
     return status
 

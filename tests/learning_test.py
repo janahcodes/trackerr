@@ -42,8 +42,11 @@ for i in range(40):
     status, _ = call("POST", "/api/training/feedback", token, {"sessionId": sid, "distracted": drifting})
     assert status == 200, f"feedback failed: {status}"
 
-time.sleep(5)  # last retraining runs in the background
-_, st = call("GET", "/api/training/status", token)
+for _ in range(30):   # the last retraining runs in the background, slower on a busy computer
+    time.sleep(1)
+    _, st = call("GET", "/api/training/status", token)
+    if st.get("labels") == 40:
+        break
 print("status:", {k: st.get(k) for k in ("labels", "active", "modelAccuracy", "starterAccuracy", "reason", "topFeatures")})
 after_watch = session(token, WATCH)[1]
 after_drift = session(token, DRIFT)[1]

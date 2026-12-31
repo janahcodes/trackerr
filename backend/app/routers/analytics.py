@@ -5,6 +5,7 @@ from datetime import datetime, timezone, timedelta
 from app.database import get_db
 from app.models import Session, Event, FocusState
 from app.core.auth import get_current_user
+from app.core.session_time import asleep_per_session, awake_seconds
 from app.core.insights import compare_weeks, distraction_kinds
 
 router = APIRouter()
@@ -16,10 +17,11 @@ async def overview(days: int = Query(7, ge=1, le=90), db: AsyncSession = Depends
     af = await db.execute(select(func.avg(FocusState.focus_score)).join(Session, FocusState.session_id == Session.id).where(Session.user_id == current_user.id, Session.started_at >= since))
     dc = await db.execute(select(func.count(FocusState.id)).join(Session, FocusState.session_id == Session.id).where(Session.user_id == current_user.id, FocusState.is_distracted == True, Session.started_at >= since))
     ec = await db.execute(select(func.count(Event.id)).where(Event.user_id == current_user.id, Event.timestamp >= since))
-    # Total focus time = sum of completed-session durations (seconds)
+    # Total focus time = sum of completed-session durations (seconds), without the time asleep
+    asleep = asleep_per_session(current_user.id, datetime.utcnow())
     fs = await db.execute(select(
-        func.coalesce(func.sum(func.extract('epoch', Session.ended_at - Session.started_at)), 0)
-    ).where(Session.user_id == current_user.id, Session.started_at >= since, Session.ended_at.isnot(None)))
+        func.coalesce(func.sum(awake_seconds(asleep)), 0)
+    ).select_from(Session).outerjoin(asleep, asleep.c.session_id == Session.id).where(Session.user_id == current_user.id, Session.started_at >= since, Session.ended_at.isnot(None)))
     total_focus_seconds = int(fs.scalar() or 0)
     # Extract scalars once — calling .scalar() twice on the same Result consumes
     # the cursor on the first call and returns None on the second, causing TypeError.
@@ -46,12 +48,13 @@ async def top_sites(days: int = Query(7), limit: int = 10, db: AsyncSession = De
 async def daily_trend(days: int = Query(14), offset_min: int = Query(0, ge=-840, le=840), db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
     """offset_min: JavaScript's getTimezoneOffset(), so days are your local days, not UTC days."""
     since = datetime.utcnow() - timedelta(days=days)
+    asleep = asleep_per_session(current_user.id, datetime.utcnow())
     r = await db.execute(select(
         func.date_trunc('day', Session.started_at - timedelta(minutes=offset_min)).label("day"),
         func.count(Session.id).label("sessions"),
         func.avg(Session.focus_score_avg).label("avg_focus"),
-        func.coalesce(func.sum(func.extract('epoch', Session.ended_at - Session.started_at)), 0).label("focus_secs"),
-    ).where(Session.user_id == current_user.id, Session.started_at >= since, Session.ended_at.isnot(None)).group_by("day").order_by("day"))
+        func.coalesce(func.sum(awake_seconds(asleep)), 0).label("focus_secs"),
+    ).select_from(Session).outerjoin(asleep, asleep.c.session_id == Session.id).where(Session.user_id == current_user.id, Session.started_at >= since, Session.ended_at.isnot(None)).group_by("day").order_by("day"))
     return [{
         "date": row.day.strftime("%Y-%m-%d") if row.day else None,
         "sessions": row.sessions,
@@ -77,7 +80,9 @@ async def kinds(days: int = Query(7, ge=1, le=90), db: AsyncSession = Depends(ge
 
 
 async def _week(db, user_id, start, end):
-    sessions = await db.execute(select(func.count(Session.id), func.coalesce(func.sum(func.extract('epoch', Session.ended_at - Session.started_at)), 0))
+    asleep = asleep_per_session(user_id, datetime.utcnow())
+    sessions = await db.execute(select(func.count(Session.id), func.coalesce(func.sum(awake_seconds(asleep)), 0))
+                                .select_from(Session).outerjoin(asleep, asleep.c.session_id == Session.id)
                                 .where(Session.user_id == user_id, Session.started_at >= start, Session.started_at < end))
     n, secs = sessions.one()
     states = await db.execute(select(func.avg(FocusState.focus_score), func.avg(func.cast(FocusState.is_distracted, Integer)))

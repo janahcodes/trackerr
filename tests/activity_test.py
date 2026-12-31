@@ -6,7 +6,7 @@ named by activity, not by site), and that a correction is remembered.
 """
 import time
 
-from smoke_test import call, new_user
+from smoke_test import beats, call, new_user
 
 token = new_user()
 _, s = call("POST", "/api/sessions/start", token, {"task": "speech recognition essay"})
@@ -23,7 +23,7 @@ steps = [
     (-7 * M, "URL_CHANGED", {"url": "https://www.amazon.com/dp/B0", "title": "Wireless headphones: Amazon.com: Electronics"}),
     (-6 * M, "SCROLL_EVENT", {"scrollPercent": 50}),
 ]
-call("POST", "/api/events/batch", token, {"events": [{"eventType": k, "sessionId": sid, "timestamp": now + t, "data": d} for t, k, d in steps]})
+call("POST", "/api/events/batch", token, {"events": [{"eventType": k, "sessionId": sid, "timestamp": now + t, "data": d} for t, k, d in steps + beats(30)]})
 
 status, r = call("GET", f"/api/activity/session/{sid}", token)
 lines = [x["activity"] for x in r["timeline"]]

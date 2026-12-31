@@ -87,7 +87,7 @@ The dashboard's live feed still shows every event.
 The Analytics page compares the last 7 days with the 7 before (average focus, time in sessions, sessions, share of time distracted), and shows **what pulls you away**: the share of distracted moments by what you were doing, using the side panel's activity names (Shopping, Social media) or the app outside Chrome. All charts group by your local day and hour (they used to use UTC days, so an evening session landed on tomorrow).
 
 ## Your day by activity
-The Analytics page adds up your day from the side panel's activity lines: minutes of Writing, Reading, Shopping and so on, across every session that day, with each session broken down below. Sessions of any normal length are read from the start: heartbeats, most of what the extension sends, are left out of the query, because with them a session longer than about 1 hour 50 lost its beginning. A page left open with no typing, scrolling or clicking counts as **Paused**, not as the activity, and a session stops counting when you stop it. Time the model was not sure about shows as **Not named yet**; naming those lines in the side panel teaches it.
+The Analytics page adds up your day from the side panel's activity lines: minutes of Writing, Reading, Shopping and so on, across every session that day, with each session broken down below. Sessions of any normal length are read from the start: heartbeats, most of what the extension sends, are left out of the query, because with them a session longer than about 1 hour 50 lost its beginning. A page left open with no typing, scrolling or clicking counts as **Paused**, not as the activity, and a session stops counting when you stop it. When the computer sleeps or Chrome is closed (no signal at all for 5 minutes, not even the extension's check-in every few seconds), that time is **Away**, not the page that was left open. Times come from Chrome on your computer, because Docker's clock can fall behind after sleep. The length of a session, on the dashboard and in the weekly comparison, leaves the time asleep out in the same way, and a session nobody stopped ends at its last event. Time the model was not sure about shows as **Not named yet**; naming those lines in the side panel teaches it.
 
 ## What it records
 Page addresses and titles, search queries, clicks, scrolling, and typing speed and counts. It does not record what you type into pages. Everything stays in the database on your computer. Avoid private browsing such as banking during a session: page titles can reveal a lot.
@@ -101,9 +101,11 @@ Or one at a time:
 ```bash
 cd tests && python3 smoke_test.py      # with Trackerr running: browser and desktop sessions, privacy
 python3 learning_test.py               # labels 40 sessions and checks that your own model takes over
+python3 session_time_test.py           # a closed lid or a forgotten session is not focus time
 python3 activity_test.py               # side panel activities: Docs + Word = Writing, shopping, corrections
 python3 -m pytest desktop/tests        # the Mac helper
 cd backend && python3 -m pytest tests  # settings: refuses an example or short SECRET_KEY
+python3 -m pytest ml/tests             # your model file is never half-saved, and a slow older training never replaces a newer one
 cd context_builder && pip install -r requirements.txt pytest && pytest
 ```
 

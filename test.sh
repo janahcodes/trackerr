@@ -13,10 +13,11 @@ if ! "$PY" -c "import pytest, fastapi, fastembed, sqlalchemy" 2>/dev/null; then
 fi
 echo "== Backend settings";     (cd backend && $PY -m pytest -q tests)
 echo "== Mac helper";           $PY -m pytest -q desktop/tests
+echo "== Personal model files";  $PY -m pytest -q ml/tests
 echo "== Context builder";      (cd context_builder && $PY -m pytest -q tests)
 if curl -fs http://localhost:8000/health >/dev/null 2>&1; then
   echo "== End to end (Trackerr is running)"
-  (cd tests && $PY smoke_test.py && $PY learning_test.py && $PY activity_test.py && $PY day_test.py && $PY privacy_test.py)
+  (cd tests && $PY smoke_test.py && $PY learning_test.py && $PY activity_test.py && $PY day_test.py && $PY session_time_test.py && $PY privacy_test.py)
 else
   echo "== End to end skipped: start Trackerr with ./start.sh to run them"
 fi

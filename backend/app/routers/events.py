@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends, BackgroundTasks, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, desc
+from sqlalchemy import select, desc, func
 from pydantic import BaseModel, Field
 from typing import Any
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 import httpx, logging
 
@@ -12,6 +12,7 @@ from app.models import Event, Session, FocusState
 from app.routers.training import label_from_focus_state, retrain
 from app.core.auth import get_current_user
 from app.core.config import settings
+from app.core.day import to_ms
 from app.core.websocket_manager import ws_manager
 
 router = APIRouter()
@@ -127,6 +128,20 @@ async def get_events(session_id: str | None = None, limit: int = 100, types: lis
              "timestamp": e.timestamp.isoformat() if e.timestamp else None,
              "url": e.url, "domain": e.domain, "pageTitle": e.page_title, "data": e.data}
             for e in r.scalars().all()]
+
+@router.get("/silences")
+async def silences(session_id: str, min_s: int = Query(300, ge=1), db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
+    """Stretches of at least min_s seconds with no event at all, not even a heartbeat: the computer
+    slept or Chrome was closed. Also the time of the last event. Only times, no page data."""
+    q = select(Event.timestamp.label("t"), func.lag(Event.timestamp).over(order_by=Event.timestamp).label("before")).where(Event.session_id == session_id)
+    if current_user.id != "internal":
+        q = q.where(Event.user_id == current_user.id)
+    times = q.subquery()
+    r = await db.execute(select(times.c.before, times.c.t).where(times.c.t - times.c.before >= timedelta(seconds=min_s)).order_by(times.c.t))
+    gaps = [{"start": to_ms(a), "end": to_ms(b)} for a, b in r.all()]
+    last = (await db.execute(select(func.max(times.c.t)))).scalar()
+    return {"silences": gaps, "last": to_ms(last)}
+
 
 async def _trigger_pipeline(session_id: str, user_id: str):
     try:

@@ -6,7 +6,7 @@ import os
 import time
 from datetime import datetime, timedelta, timezone
 
-from smoke_test import call, new_user
+from smoke_test import beats, call, new_user
 
 M = 60_000
 token = new_user()
@@ -16,7 +16,7 @@ now = int(time.time() * 1000)
 def session(task, steps):
     _, s = call("POST", "/api/sessions/start", token, {"task": task})
     sid = s["sessionId"]
-    call("POST", "/api/events/batch", token, {"events": [{"eventType": k, "sessionId": sid, "timestamp": now + t, "data": d} for t, k, d in steps]})
+    call("POST", "/api/events/batch", token, {"events": [{"eventType": k, "sessionId": sid, "timestamp": now + t, "data": d} for t, k, d in steps + beats(-steps[0][0] / M)]})
     return sid
 
 
@@ -34,16 +34,26 @@ second = session("reading", [(-2 * M, "URL_CHANGED", {"url": "https://arxiv.org/
 long_user = new_user()
 _, s3 = call("POST", "/api/sessions/start", long_user, {"task": "essay"})
 long_id = s3["sessionId"]
-beats = [(-t * 1000, "HEARTBEAT", {"activeUrl": docs["url"], "windowFocused": True}) for t in range(180 * 60, 0, -5)]
 steps = [(-180 * M, "URL_CHANGED", docs), *[(-m * M, "TYPING_STOPPED", {"keystrokeCount": 120}) for m in range(179, 120, -1)],
          (-120 * M, "URL_CHANGED", {"url": "https://www.amazon.com/dp/B0", "title": "Wireless headphones: Amazon.com: Electronics"}),
          *[(-m * M, "SCROLL_EVENT", {"scrollPercent": 40}) for m in range(119, 0, -1)]]
 call("POST", "/api/events/batch", long_user, {"events": [
-    {"eventType": k, "sessionId": long_id, "timestamp": now + t, "data": d} for t, k, d in sorted(beats + steps, key=lambda x: x[0])]})
+    {"eventType": k, "sessionId": long_id, "timestamp": now + t, "data": d} for t, k, d in sorted(beats(180) + steps, key=lambda x: x[0])]})
 call("POST", f"/api/sessions/{long_id}/stop", long_user)
 _, panel = call("GET", f"/api/activity/session/{long_id}", long_user)
 long_got = {x["activity"]: x["minutes"] for x in panel["timeline"]}
 print("3-hour session:", long_got)
+
+# The lid is closed for two hours with the essay open: no events at all, not even heartbeats.
+_, s4 = call("POST", "/api/sessions/start", long_user, {"task": "essay"})
+steps = [(-150 * M, "URL_CHANGED", docs), *[(-m * M, "TYPING_STOPPED", {"keystrokeCount": 120}) for m in [*range(149, 130, -1), *range(9, 0, -1)]]]
+call("POST", "/api/events/batch", long_user, {"events": [
+    {"eventType": k, "sessionId": s4["sessionId"], "timestamp": now + t, "data": d} for t, k, d in steps + beats(150, 130) + beats(10)]})
+call("POST", f"/api/sessions/{s4['sessionId']}/stop", long_user)
+_, panel = call("GET", f"/api/activity/session/{s4['sessionId']}", long_user)
+slept = [(x["activity"], x["minutes"]) for x in panel["timeline"]]
+print("lid closed for 2 hours:", slept)
+hidden = call("GET", f"/api/events/silences?session_id={s4['sessionId']}", token)[1]
 
 # Ask as someone for whom it is midday now, so the 50 minutes just played never cross midnight
 # (run just after midnight, most of them would rightly belong to yesterday).
@@ -61,6 +71,8 @@ checks = {
     "a stopped session stops counting when it was stopped": day["sessions"][0]["total"] <= 52,
     "the page left open after shopping counts as paused, not shopping": got.get("Shopping", 99) <= 3 and got.get("Paused", 0) >= 30,
     "a 3-hour session keeps its first hour": 58 <= long_got.get("Writing", 0) <= 62 and 118 <= long_got.get("Shopping", 0) <= 122,
+    "two hours asleep are Away, not Writing": [a for a, _ in slept] == ["Writing", "Away", "Writing"] and 118 <= slept[1][1] <= 122,
+    "nobody else sees when the computer slept": hidden == {"silences": [], "last": None},
     "nobody else sees this day": other and other["activities"] == [],
 }
 for name, ok in checks.items():

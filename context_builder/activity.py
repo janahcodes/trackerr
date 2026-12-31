@@ -45,6 +45,8 @@ CORRECTION_WEIGHT = 5.0   # one correction counts as much as five starting examp
 SURE_PRECISION = 0.9      # name an activity only where cross-validated guesses are right 9 times in 10
 BLIP_S = 20               # a detour shorter than this between two parts of the same activity is ignored
 PAUSE_S = 120             # shown as "paused" after this long without typing, scrolling or clicking
+SILENCE_S = 300           # Chrome checks in every few seconds; this long without any event means the
+                          # computer slept or Chrome was closed (longest seen while awake: 206 s in two real sessions)
 INPUT_EVENTS = {"TYPING_STARTED", "TYPING_STOPPED", "KEYSTROKE", "INPUT_CHANGED", "SCROLL_EVENT",
                 "CLICK", "SEARCH_PERFORMED", "TEXT_COPIED", "KEYBOARD_SHORTCUT"}
 PAGE_EVENTS = {"URL_CHANGED", "TAB_SWITCHED", "PAGE_LOADED"}
@@ -195,8 +197,25 @@ def classify(texts: list[str], prefs: dict) -> list[tuple[str | None, float]]:
 
 # ── The timeline ─────────────────────────────────────────────────────────────
 
-def timeline(events: list[dict], prefs: dict, now_ms: int) -> list[dict]:
-    """One entry per change of activity, oldest first."""
+def _add_silences(steps: list[tuple], silences: list[tuple[int, int]], now_ms: int) -> list[tuple]:
+    """Time asleep is Away. Afterwards you are back where you were, until the next page or app says otherwise."""
+    extra = []
+    for start, end in silences:
+        before = [s for s in steps if s[0] <= start]
+        if not before:
+            continue
+        extra.append((start, AWAY, AWAY))
+        if end < now_ms:
+            extra.append((end, *before[-1][1:]))
+    # At the same moment, the silence comes after what led to it and before what ended it.
+    starts = {start for start, _ in silences}
+    ranked = [(t, 0 if t in starts else 2, text, short) for t, text, short in steps]
+    ranked += [(t, 1, text, short) for t, text, short in extra]
+    return [(t, text, short) for t, _, text, short in sorted(ranked, key=lambda x: x[:2])]
+
+
+def timeline(events: list[dict], prefs: dict, now_ms: int, silences: list[tuple[int, int]] = ()) -> list[dict]:
+    """One entry per change of activity, oldest first. silences: stretches with no events at all."""
     events = sorted(({**e, "timestamp": _ms(e.get("timestamp"))} for e in events), key=lambda e: e["timestamp"])
     steps = []          # (time, text for the model, name to show if unsure)
     inputs = []         # times you typed, scrolled or clicked
@@ -223,6 +242,7 @@ def timeline(events: list[dict], prefs: dict, now_ms: int) -> list[dict]:
             inputs.append(t)
     if not steps:
         return []
+    steps = _add_silences(steps, silences, now_ms)
 
     unique = [s for s in dict.fromkeys(text for _, text, _ in steps) if s not in (OUTSIDE, AWAY)]
     labels = dict(zip(unique, classify(unique, prefs)))
